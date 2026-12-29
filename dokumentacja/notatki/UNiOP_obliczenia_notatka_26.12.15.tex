@@ -1,0 +1,272 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{icomma}          % przecinek dziesiętny w trybie matematycznym
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{titlesec}
+
+\definecolor{akcent}{RGB}{30,70,130}
+\titleformat{\section}{\large\bfseries\color{akcent}}{}{0pt}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.5em}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\emergencystretch=2em
+
+\providecommand{\tg}{\operatorname{tg}}
+\DeclareMathOperator{\atantwo}{atan2}
+\DeclareMathOperator{\wrapop}{wrap}
+\DeclareMathOperator{\diag}{diag}
+\newcommand{\stp}{^{\circ}}
+\newcommand{\jedn}[1]{\,\mathrm{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{akcent} Obliczenia}\\[0.4em]
+  {\large UNiOP 2026 -- estymacja orientacji: kąty Eulera i kwaterniony}\\[0.2em]
+  {\normalsize Krystian Gostomski}
+\end{center}
+
+% =====================================================================
+\section{a) Kalibracja i stan początkowy}
+
+Początkowym elementem jest kalibracja czujników płytki XIAO nRF52840 Sense. Akcelerometr kalibrowano raz, wcześniej, osobnym programem metodą 6~pozycji. Każdą oś ustawiano raz pionowo w górę ($a_{+} \approx +1\jedn{g}$) i raz w dół ($a_{-} \approx -1\jedn{g}$), dzięki czemu dla każdej osi wyznaczono offset $o = (a_{+} + a_{-})/2$ oraz skalę $k = 2/(a_{+} - a_{-})$ (szczegóły w punkcie~c). Wartości te są wpisane w kod i poprawiają każdą kolejną próbkę, więc po kalibracji można przyjąć, że bias akcelerometru $b_a \approx 0$.
+
+Giroskop kalibrowany jest natomiast przy każdym uruchomieniu programu, gdy płytka leży nieruchomo. Z~1000 próbek liczona jest średnia, która jest biasem $b_g$, ponieważ prędkość kątowa wynosi wtedy zero, a szum się uśrednia. Odchylenie standardowe tych próbek odpowiada szumowi pojedynczej próbki, ale służy tylko do sprawdzenia, czy płytka faktycznie leżała nieruchomo (odchylenie standardowe do $1\stp/\mathrm{s}$, średnia do $5\stp/\mathrm{s}$); jeśli nie, pomiar jest powtarzany.
+
+\textbf{Czy bias giroskopu narasta?} Narasta nie sam bias, tylko błąd orientacji, który bias powoduje. Bias to stałe przesunięcie wskazań giroskopu (np.~$0,5\stp/\mathrm{s}$), które zmienia się powoli, głównie z temperaturą, w skali minut i godzin. W projekcie założono, że w czasie jednego pomiaru (kilka minut) jest on stały, dlatego wyznacza się go przy każdym uruchomieniu i odejmuje od każdej próbki. Narasta natomiast błąd kąta: całkowanie nawet małego, stałego biasu daje błąd rosnący liniowo z czasem,
+\[
+  \Delta\psi = b \cdot t ,
+\]
+np. resztka biasu $0,02\stp/\mathrm{s}$, której kalibracja nie usunęła, daje po minucie $1,2\stp$, a po 10 minutach $12\stp$. W przechyleniu i pochyleniu ten błąd jest na bieżąco usuwany przez korekcję z akcelerometru, więc nie narasta. W odchyleniu korekcji nie ma, więc błąd rośnie -- stąd dryf ok.~$1\stp/\mathrm{min}$. Powolne zmiany samego biasu, np. przy nagrzewaniu się płytki, są w projekcie pominięte i stanowią jedno z założeń modelu.
+
+Oprócz biasu w pomiarach występują też szumy $n_g$ i $n_a$. Są to losowe, szybkozmienne błędy pomiaru o średniej zero, w odróżnieniu od biasu, który jest stałym przesunięciem wskazań. Pochodzą z samego czujnika MEMS: szumu elektronicznego i termicznego, kwantyzacji przetwornika analogowo-cyfrowego oraz drgań płytki. Szum nie jest w algorytmie jawnie obliczany, bo filtr komplementarny i filtr Madgwicka, w przeciwieństwie do filtru Kalmana, nie potrzebują jego wartości. W testach na danych syntetycznych przyjęto szum rzędu typowego dla tego czujnika: $0,07\stp/\mathrm{s}$ dla giroskopu i $0,003\jedn{g}$ dla akcelerometru. Skutek szumu widać w teście spoczynku, gdzie odchylenie standardowe przechylenia wynosi $0,061\stp$ w metodzie~E i $0,089\stp$ w metodzie~M. Szum więc występuje, ale jego wpływ znacząco ograniczają uśrednianie przy kalibracji i wyznaczaniu orientacji początkowej (średnia z~1000 próbek zmniejsza błąd biasu ok.~$\sqrt{1000} \approx 32$ razy) oraz same filtry, które wygładzają wynik -- parametry $\alpha$ i $\beta$ decydują, jak mocno zaszumiony pomiar akcelerometru przenosi się na orientację.
+
+Następnie ze 100 już skalibrowanych próbek akcelerometru (ok.~1\,s) wyznaczane są początkowe kąty przechylenia $\varphi_0$ i pochylenia $\theta_0$ (wzorami z punktu~d). Odchylenie przyjmuje się jako $\psi_0 = 0$, bo z grawitacji nie da się go wyznaczyć. Z tych samych kątów tworzony jest wspólny stan początkowy: metoda~E startuje bezpośrednio z kątów $(\varphi_0, \theta_0, \psi_0)$, a metoda~M z kwaternionu obliczonego z tych kątów.
+
+Najpierw dla każdej osi liczona jest średnia ze 100 skalibrowanych próbek, co zmniejsza szum ok.~$\sqrt{100} = 10$ razy:
+\[
+  \bar a_x = \frac{1}{100}\sum_{i=1}^{100} a_{x,i}, \qquad
+  \bar a_y = \frac{1}{100}\sum_{i=1}^{100} a_{y,i}, \qquad
+  \bar a_z = \frac{1}{100}\sum_{i=1}^{100} a_{z,i}.
+\]
+Z tej średniej, tymi samymi wzorami co kąty z akcelerometru w punkcie~d, wyznaczane są kąty początkowe:
+\[
+  \varphi_0 = \atantwo(\bar a_y,\ \bar a_z), \qquad
+  \theta_0 = \atantwo\!\left(-\bar a_x,\ \sqrt{\bar a_y^2 + \bar a_z^2}\right), \qquad
+  \psi_0 = 0 .
+\]
+Kwaternion startowy metody~M wynika z tych kątów (kolejność Z-Y-X, przy $\psi_0 = 0$):
+\begin{alignat*}{2}
+  q_0 &= \cos\tfrac{\varphi_0}{2}\cos\tfrac{\theta_0}{2}, &\qquad q_1 &= \sin\tfrac{\varphi_0}{2}\cos\tfrac{\theta_0}{2},\\
+  q_2 &= \cos\tfrac{\varphi_0}{2}\sin\tfrac{\theta_0}{2}, &\qquad q_3 &= -\sin\tfrac{\varphi_0}{2}\sin\tfrac{\theta_0}{2}.
+\end{alignat*}
+Na przykład dla płytki lekko przechylonej i pochylonej średnia wynosi $\bar a = [-0,85;\ 1,70;\ 9,62]\jedn{m/s^2}$ (długość $9,81\jedn{m/s^2}$, czyli $1\jedn{g}$, bo płytka leży nieruchomo). Wtedy
+\begin{align*}
+  \varphi_0 &= \atantwo(1,70;\ 9,62) = 10,0\stp,\\
+  \theta_0 &= \atantwo\!\left(0,85;\ \sqrt{1,70^2 + 9,62^2}\right) = \atantwo(0,85;\ 9,77) = 4,97\stp \approx 5,0\stp,
+\end{align*}
+a kwaternion startowy:
+\begin{alignat*}{2}
+  q_0 &= 0,9962 \cdot 0,9991 = 0,9952, &\qquad q_1 &= 0,0873 \cdot 0,9991 = 0,0873,\\
+  q_2 &= 0,9962 \cdot 0,0434 = 0,0432, &\qquad q_3 &= -0,0873 \cdot 0,0434 = -0,0038,
+\end{alignat*}
+gdzie $\cos 5\stp = 0,9962$, $\sin 5\stp = 0,0873$ (połowa $\varphi_0$) oraz $\cos 2,49\stp = 0,9991$, $\sin 2,49\stp = 0,0434$ (połowa $\theta_0 = 4,97\stp$).
+Jego długość wynosi 1, więc opisuje czysty obrót: metoda~E zaczyna od kątów $(10,0\stp;\ 5,0\stp;\ 0\stp)$, a metoda~M od tego kwaternionu -- obie od tej samej orientacji.
+
+% =====================================================================
+\section{b) Model pomiaru}
+
+Pomiary opisano modelem:
+\[
+  \omega_m = \omega + b_g + n_g, \qquad
+  a_m = \diag(1+s_x,\ 1+s_y,\ 1+s_z)\, R(q)^{T}(a - g) + b_a + n_a ,
+\]
+w którym $s$ to błędy skali, a $R(q)$ to macierz obrotu z układu płytki do układu odniesienia. Akcelerometr mierzy więc przyspieszenie właściwe, czyli różnicę przyspieszenia liniowego i grawitacji, przeliczoną macierzą obrotu do układu płytki. Po kalibracji (offset i skala akcelerometru, bias giroskopu) model upraszcza się do postaci:
+\[
+  \omega \approx \omega_m - b_g, \qquad a_m \approx R(q)^{T}(a - g) + n_a .
+\]
+Wartości przyspieszenia właściwego oraz prędkości kątowej są liczone dla trzech osi płytki, czyli $a_{m,x}$, $a_{m,y}$, $a_{m,z}$ oraz $\omega_{m,x}$, $\omega_{m,y}$, $\omega_{m,z}$.
+
+\textbf{Oznaczenia -- co jest czym.} W modelu i w przygotowaniu próbki występuje kilka podobnych symboli, które oznaczają różne rzeczy. $a_{raw}$ to surowy odczyt akcelerometru w~g, czyli liczby, które czujnik faktycznie wysyła; zawierają one naraz ruch płytki, grawitację, offset, błąd skali i szum. $a_m$ to zmierzone przyspieszenie właściwe po kalibracji, w~m/s$^2$ -- to ono trafia do filtrów. Samo $a$ to prawdziwe przyspieszenie liniowe płytki, czyli tylko jej ruch, wyrażone w układzie odniesienia; nikt go nie mierzy wprost, a algorytm zakłada, że jest bliskie zeru (gdy wyraźnie nie jest, znacznik $k_a$ wyłącza korekcję). $g = [0,\ 0,\ -9,81]^{T}\jedn{m/s^2}$ to grawitacja. Podobnie dla giroskopu: $\omega_{raw}$ to surowy odczyt w~$\stp/\mathrm{s}$, $\omega_m = \omega_{raw}\cdot\pi/180$ to zmierzona prędkość kątowa w~rad/s (jeszcze z biasem), a $\omega = [\omega_x,\ \omega_y,\ \omega_z]$ to prawdziwa prędkość kątowa, którą po odjęciu biasu przekazuje się do filtrów. Wszystkie te wielkości łączy łańcuch:
+\[
+  a_{raw} \;\xrightarrow{\ \text{kalibracja}\ }\; a_m = g_0\,(a_{raw} - o)\,k \;\approx\; R(q)^{T}(a - g) + n_a ,
+\]
+\[
+  \omega_{raw} \;\xrightarrow{\ \cdot\,\pi/180\ }\; \omega_m = \omega + b_g + n_g \quad\Rightarrow\quad \omega \approx \omega_{raw}\cdot\frac{\pi}{180} - b_g .
+\]
+Wzór $a_m = g_0(a_{raw} - o)k$ mówi więc, jak zmierzone przyspieszenie obliczyć z odczytu, a wzór $a_m \approx R(q)^{T}(a - g) + n_a$ -- czemu ono fizycznie odpowiada: ruchowi płytki $a$ i grawitacji $g$, obróconym do osi płytki. Na przykład dla płytki leżącej nieruchomo i poziomo (oś Z): $a = 0$, bo płytka się nie rusza; surowy odczyt to $a_{z,raw} = 1,0554\jedn{g}$ (grawitacja plus offset ok.~$0,055\jedn{g}$); po kalibracji $a_{m,z} = 9,81\jedn{m/s^2}$, czyli dokładnie $-g$ w osi Z. Gdyby tę samą płytkę pchnąć do przodu z przyspieszeniem $a = [2,\ 0,\ 0]\jedn{m/s^2}$, zmierzone byłoby $a_m = [2;\ 0;\ 9,81]\jedn{m/s^2}$, co daje fałszywe pochylenie $\theta_a = \operatorname{atan2}(-2;\ 9,81) = -11,5\stp$, mimo że płytka leży płasko -- akcelerometr widzi zawsze sumę ruchu i grawitacji. W dalszej części notatki, dla krótkości, $a_x$, $a_y$, $a_z$ oznaczają składowe zmierzonego przyspieszenia $a_m$ (a nie składowe $a$).
+
+\textbf{Macierz obrotu.} Macierz obrotu $R(q)$ opisuje orientację płytki: przelicza wektory między układem płytki a układem odniesienia ($R$ z układu płytki do układu odniesienia, $R^{T}$ w drugą stronę). Dzięki temu dla danej orientacji wiadomo, jaki odczyt powinien pokazać akcelerometr, a odwracając tę zależność, z odczytu można wyznaczyć orientację. Macierz obrotu występuje tylko w modelu akcelerometru, bo jego przyspieszenie właściwe $a - g$ zawiera grawitację, czyli wektor stały w układzie odniesienia, który trzeba obrócić do osi płytki. W spoczynku $a = 0$, więc odczyt to obrócone $-g$, czyli kierunek pionu widziany z płytki. Giroskop mierzy prędkość kątową od razu w osiach płytki i nie ma w nim żadnego zewnętrznego wektora odniesienia, więc macierz obrotu nie jest mu potrzebna; orientacja wynika z niego dopiero przez całkowanie.
+
+\textbf{Kąty ze zmierzonego przyspieszenia.} Gdy przyspieszenie liniowe czujnika jest małe ($a \approx 0$), z modelu pomiaru wynika $a_m \approx -R(q)^{T} g$, czyli zmierzony wektor przyspieszenia jest skierowany przeciwnie do grawitacji (pionowo w górę) i wyrażony w układzie płytki. Długość tego wektora wynosi $g_0 = 9,81\jedn{m/s^2}$, a jego składowe wynikają z rozpisania macierzy obrotu. Dla kolejności Z-Y-X macierz obrotu jest iloczynem trzech obrotów elementarnych, z których każdy jest wykonywany wokół jednej osi:
+\[
+  R(q) = R_z(\psi)\, R_y(\theta)\, R_x(\varphi).
+\]
+Obrót o kąt $\alpha$ wokół jednej osi przesuwa dwie pozostałe osie po okręgu jednostkowym: wektor jednostkowy $[1,\ 0]$ przechodzi w $[\cos\alpha,\ \sin\alpha]$, a wektor $[0,\ 1]$ w $[-\sin\alpha,\ \cos\alpha]$ -- stąd w macierzach obrotu pojawiają się funkcje trygonometryczne. Kolumnami macierzy są obrócone wektory jednostkowe osi, a oś obrotu pozostaje bez zmian (jedynka na przekątnej):
+\[
+  R_x(\varphi) = \begin{bmatrix} 1 & 0 & 0\\ 0 & \cos\varphi & -\sin\varphi\\ 0 & \sin\varphi & \cos\varphi \end{bmatrix}\!,\quad
+  R_y(\theta) = \begin{bmatrix} \cos\theta & 0 & \sin\theta\\ 0 & 1 & 0\\ -\sin\theta & 0 & \cos\theta \end{bmatrix}\!,\quad
+  R_z(\psi) = \begin{bmatrix} \cos\psi & -\sin\psi & 0\\ \sin\psi & \cos\psi & 0\\ 0 & 0 & 1 \end{bmatrix}\!.
+\]
+Minus w macierzy $R_y(\theta)$ występuje w dolnym wierszu, ponieważ dodatni obrót wokół osi Y przesuwa oś Z w stronę osi X. Po wymnożeniu trzech macierzy ($c = \cos$, $s = \sin$):
+\[
+  R(q) = \begin{bmatrix}
+    c\psi\, c\theta & c\psi\, s\theta\, s\varphi - s\psi\, c\varphi & c\psi\, s\theta\, c\varphi + s\psi\, s\varphi\\
+    s\psi\, c\theta & s\psi\, s\theta\, s\varphi + c\psi\, c\varphi & s\psi\, s\theta\, c\varphi - c\psi\, s\varphi\\
+    -s\theta        & c\theta\, s\varphi                            & c\theta\, c\varphi
+  \end{bmatrix}.
+\]
+W układzie odniesienia $g = [0,\ 0,\ -g_0]^{T}$, więc $-g = g_0\,[0,\ 0,\ 1]^{T}$. Iloczyn $R^{T}[0,\ 0,\ 1]^{T}$ jest trzecią kolumną macierzy $R^{T}$, czyli trzecim wierszem macierzy $R$ -- tym, w którym nie występuje $\psi$:
+\[
+  a_m \approx -R(q)^{T} g = g_0\, R(q)^{T} \begin{bmatrix} 0\\ 0\\ 1 \end{bmatrix}
+  = g_0 \begin{bmatrix} -\sin\theta\\ \sin\varphi\cos\theta\\ \cos\varphi\cos\theta \end{bmatrix}.
+\]
+Ten sam wynik daje kolejne obracanie wektora $[0,\ 0,\ 1]^{T}$: obrót wokół pionu go nie zmienia, pochylenie rozkłada go na składową $-\sin\theta$ wzdłuż osi X i $\cos\theta$ wzdłuż osi Z (jak ciężar na równi pochyłej), a przechylenie rozkłada składową $\cos\theta$ na $\sin\varphi\cos\theta$ wzdłuż osi Y i $\cos\varphi\cos\theta$ wzdłuż osi Z:
+\[
+  \begin{bmatrix} 0\\ 0\\ 1 \end{bmatrix}
+  \xrightarrow{\;R_z^{T}\;}
+  \begin{bmatrix} 0\\ 0\\ 1 \end{bmatrix}
+  \xrightarrow{\;R_y^{T}\;}
+  \begin{bmatrix} -\sin\theta\\ 0\\ \cos\theta \end{bmatrix}
+  \xrightarrow{\;R_x^{T}\;}
+  \begin{bmatrix} -\sin\theta\\ \sin\varphi\cos\theta\\ \cos\varphi\cos\theta \end{bmatrix}.
+\]
+Odchylenie $\psi$ nie występuje w tych zależnościach, więc nie może być wyznaczone ze zmierzonego przyspieszenia. Ze stosunku dwóch ostatnich składowych wynika przechylenie, a z pierwszej składowej i długości dwóch pozostałych -- pochylenie; są to wzory na kąty z akcelerometru wykorzystywane w punkcie~d:
+\[
+  \varphi_a = \atantwo(a_y,\ a_z), \qquad
+  \theta_a = \atantwo\!\left(-a_x,\ \sqrt{a_y^2 + a_z^2}\right).
+\]
+
+% =====================================================================
+\section{c) Przygotowanie próbki}
+
+Co 10\,ms odczytywane są 3~surowe wartości z akcelerometru (w~g), 3~surowe wartości z giroskopu (w~$\stp/\mathrm{s}$) oraz czas z wbudowanego zegara mikrosekundowego. Na każdej próbce od razu stosowana jest kalibracja. Dla akcelerometru od surowej wartości odejmowany jest offset, wynik mnożony jest przez współczynnik skali, a następnie przez $g_0 = 9,81\jedn{m/s^2}$. Ogólny wzór, osobny dla każdej osi, ma postać:
+\[
+  a_m = g_0\,(a_{raw} - o)\,k .
+\]
+Offset $o$ i skalę $k$ wyznaczono wcześniej kalibracją 6-pozycyjną. Każdą oś ustawiano raz pionowo w górę (odczyt $a_{+} \approx +1\jedn{g}$) i raz w dół (odczyt $a_{-} \approx -1\jedn{g}$), a współczynniki obliczono ze wzorów:
+\[
+  o = \frac{a_{+} + a_{-}}{2}, \qquad k = \frac{2}{a_{+} - a_{-}} .
+\]
+Odczyty nie wynoszą dokładnie $\pm 1\jedn{g}$: czujnik z przesunięciem $o$ pokazuje $a_{+} = 1 + o$ oraz $a_{-} = -1 + o$, więc w średniej wartości $\pm 1\jedn{g}$ się znoszą i zostaje samo przesunięcie. Podobnie odczyty powinny różnić się o $2\jedn{g}$, a skala $k$ koryguje faktyczną różnicę do tej wartości. Dla użytej płytki dało to sześć współczynników kalibracji:
+\begin{alignat*}{2}
+  o_x &= -0,0002655\jedn{g}, &\qquad k_x &= 0,9914756,\\
+  o_y &= -0,0015311\jedn{g}, &\qquad k_y &= 0,9957497,\\
+  o_z &= 0,0544855\jedn{g},  &\qquad k_z &= 0,9990954.
+\end{alignat*}
+Po ich podstawieniu skalibrowane wartości przyspieszenia wynoszą:
+\begin{align*}
+  a_{m,x} = a_x &= 9,81 \cdot (a_{x,raw} + 0,0002655) \cdot 0,9914756,\\
+  a_{m,y} = a_y &= 9,81 \cdot (a_{y,raw} + 0,0015311) \cdot 0,9957497,\\
+  a_{m,z} = a_z &= 9,81 \cdot (a_{z,raw} - 0,0544855) \cdot 0,9990954 \qquad [\mathrm{m/s^2}].
+\end{align*}
+Największą poprawkę ma oś Z. Jej offset wynosi ok.~$0,054\jedn{g}$, więc bez kalibracji leżąca płytka pokazywałaby ok.~$1,055\jedn{g}$ zamiast $1\jedn{g}$.
+
+Dla giroskopu surowa wartość jest przeliczana na rad/s, a następnie odejmowany jest bias wyznaczony przy uruchomieniu programu:
+\begin{align*}
+  \omega_x &= \omega_{x,raw} \cdot \frac{\pi}{180} - b_{g,x},\\
+  \omega_y &= \omega_{y,raw} \cdot \frac{\pi}{180} - b_{g,y},\\
+  \omega_z &= \omega_{z,raw} \cdot \frac{\pi}{180} - b_{g,z} \qquad [\mathrm{rad/s}].
+\end{align*}
+
+Krok czasowy liczony jest jako różnica czasu między kolejnymi pomiarami, $\Delta t_k = t_k - t_{k-1}$ (gdyby wyszedł błędny, czyli $\Delta t_k \le 0$ lub $\Delta t_k > 50\jedn{ms}$, przyjmuje się $10\jedn{ms}$).
+
+Wyznaczany jest także znacznik $k_a$, który mówi, czy w danej próbce długość zmierzonego wektora przyspieszenia mieści się w ustalonym przedziale. Korekcja zakłada, że akcelerometr pokazuje tylko kierunek pionu, a to jest prawdą tylko wtedy, gdy płytka nie przyspiesza. Dlatego $k_a = 1$, gdy
+\[
+  0,8\jedn{g} \;\le\; \sqrt{a_x^2 + a_y^2 + a_z^2} \;\le\; 1,2\jedn{g} .
+\]
+W przeciwnym razie $k_a = 0$ i w tej próbce obie metody pomijają korekcję i opierają się tylko na giroskopie. Przedział $\pm 20\%$ wokół $1\jedn{g}$ jest przyjętym założeniem, a nie wartością optymalizowaną na pomiarach. Jest to kompromis: węższy przedział wyłączałby korekcję już przy zwykłych drganiach i szumie, a szerszy przepuszczałby pomiary wyraźnie zaburzone przyspieszeniem ruchu. W nagraniu z płytki korekcja wyłączyła się tylko w 4 z 5149 próbek.
+
+% =====================================================================
+\section{d) Metoda kąty Eulera + filtr komplementarny}
+
+W każdym kroku algorytm najpierw liczy predykcję orientacji na podstawie zmierzonej prędkości kątowej. Po kalibracji mamy 3~wartości prędkości kątowej $\omega_x$, $\omega_y$, $\omega_z$, wyrażone w układzie płytki. Każdy kąt Eulera jest jednak obrotem wokół osi innego układu, więc tych prędkości nie można po prostu przypisać do kątów. Szybkości zmian kątów przechylenia, pochylenia i odchylenia wyznacza się z kinematycznych równań kątów Eulera (kolejność Z-Y-X):
+\begin{align*}
+  \dot{\varphi} &= \omega_x + (\omega_y \sin\varphi + \omega_z \cos\varphi)\tg\theta,\\
+  \dot{\theta}  &= \omega_y \cos\varphi - \omega_z \sin\varphi,\\
+  \dot{\psi}    &= \frac{\omega_y \sin\varphi + \omega_z \cos\varphi}{\cos\theta}.
+\end{align*}
+Następnie całkowanie numeryczne tych szybkości zmian kątów jawną metodą Eulera daje nowe wartości kątów:
+\[
+  \text{nowy kąt} \;\leftarrow\; \text{stary kąt} + (\text{szybkość zmiany kąta}) \times (\text{czas kroku}),
+\]
+czyli
+\[
+  \varphi \leftarrow \varphi + \dot{\varphi}\,\Delta t, \qquad
+  \theta \leftarrow \theta + \dot{\theta}\,\Delta t, \qquad
+  \psi \leftarrow \psi + \dot{\psi}\,\Delta t .
+\]
+Na przykład dla $\varphi = 10\stp$, $\dot{\varphi} = 20\stp/\mathrm{s}$ i $\Delta t = 0,01\jedn{s}$ nowy kąt wynosi $10\stp + 20\stp/\mathrm{s} \cdot 0,01\jedn{s} = 10,2\stp$. Kąty $\varphi$ i $\psi$ są potem sprowadzane do przedziału $(-180\stp, 180\stp]$, a $\theta$ ograniczane do $\pm 90\stp$.
+
+Równania na pochodne kątów zawierają $\tg\theta$ i $1/\cos\theta$, dlatego $\cos\theta$ jest zabezpieczony przed spadkiem do zera (ograniczony od dołu wartością $10^{-3}$). Wynik z giroskopu dobrze oddaje szybkie zmiany, ale z czasem dryfuje, bo całkowanie sumuje również błędy pomiaru.
+
+Potem wykonywana jest korekcja na podstawie zmierzonego przyspieszenia właściwego, ale tylko gdy $k_a = 1$. Z wartości $a_x$, $a_y$, $a_z$ liczone są kąty przechylenia i pochylenia:
+\[
+  \varphi_a = \atantwo(a_y,\ a_z), \qquad
+  \theta_a = \atantwo\!\left(-a_x,\ \sqrt{a_y^2 + a_z^2}\right).
+\]
+Nie dryfują one, ale są zaszumione. W każdym kroku są więc dwa rodzaje kątów: $\varphi$, $\theta$ z predykcji, czyli kąty po scałkowaniu giroskopu w tym kroku (stary kąt + szybkość zmiany $\times\,\Delta t$), oraz $\varphi_a$, $\theta_a$ policzone z $a_x$, $a_y$, $a_z$ przez atan2. Filtr komplementarny przesuwa kąty z predykcji w stronę kątów z akcelerometru o $1-\alpha = 2\%$ różnicy między nimi:
+\[
+  \varphi \leftarrow \varphi + (1-\alpha)\,\wrapop(\varphi_a - \varphi), \qquad
+  \theta \leftarrow \theta + (1-\alpha)(\theta_a - \theta).
+\]
+Na przykład gdy predykcja daje $\varphi = 10,2\stp$, a akcelerometr $\varphi_a = 11,2\stp$, różnica wynosi $1,0\stp$, przesunięcie $0,02 \cdot 1,0\stp = 0,02\stp$, więc wynikiem jest $\varphi = 10,22\stp$. Ten wynik jest nowym kątem i w następnym kroku służy jako stary kąt do kolejnej predykcji. Tak samo działa to dla $\theta$; kąt $\psi$ nie ma odpowiednika z akcelerometru, więc nie jest przesuwany. Korekcja jest wykonywana tylko w próbkach z $k_a = 1$ (na płytce 5145 z 5149), a w pozostałych zostaje sama predykcja.
+Operacja $\wrapop$ sprowadza różnicę kątów do przedziału $(-180\stp, 180\stp]$, dzięki czemu przy przejściu przechylenia przez $\pm 180\stp$ korekcja idzie najkrótszą drogą. Parametr $\alpha = 0,98$ określa, jaka część rozbieżności pozostaje nieskorygowana w jednym kroku: korygowane są 2\% na krok, co daje stałą czasową ok.~0,5\,s. Dzięki temu giroskop działa górnoprzepustowo (szybkie zmiany), a akcelerometr dolnoprzepustowo (wolna, stała informacja o pionie). Kąt odchylenia nie jest korygowany, bo obrót wokół pionu nie zmienia kierunku grawitacji, a płytka nie ma magnetometru; dlatego odchylenie dryfuje.
+
+% =====================================================================
+\section{e) Metoda kwaterniony + filtr Madgwicka}
+
+Tutaj tak samo algorytm w każdym kroku liczy predykcję orientacji na podstawie zmierzonej prędkości kątowej w trzech osiach, a potem robi korekcję na podstawie zmierzonego przyspieszenia właściwego. Stanem jest kwaternion $q = [q_0, q_1, q_2, q_3]$ z poprzedniego kroku (na początku obliczony z kątów $\varphi_0$, $\theta_0$, $\psi_0$).
+
+Ze wzoru z iloczynem Hamiltona, $\dot{q}_\omega = \tfrac{1}{2}\, q \otimes (0, \omega)$, wykorzystując 3~wartości prędkości kątowej $\omega_x$, $\omega_y$, $\omega_z$, liczone są 4~wartości pochodnej kwaternionu, czyli predykcja z giroskopu:
+\begin{align*}
+  \dot{q}_{\omega,0} &= \tfrac{1}{2}\,(-q_1\omega_x - q_2\omega_y - q_3\omega_z),\\
+  \dot{q}_{\omega,1} &= \tfrac{1}{2}\,(\phantom{-}q_0\omega_x + q_2\omega_z - q_3\omega_y),\\
+  \dot{q}_{\omega,2} &= \tfrac{1}{2}\,(\phantom{-}q_0\omega_y - q_1\omega_z + q_3\omega_x),\\
+  \dot{q}_{\omega,3} &= \tfrac{1}{2}\,(\phantom{-}q_0\omega_z + q_1\omega_y - q_2\omega_x).
+\end{align*}
+
+Do korekcji służy zmierzony wektor przyspieszenia, normalizowany do długości~1, $a_{norm} = a_m/\lVert a_m \rVert$, który wskazuje zmierzony kierunek „w górę”. Rozbieżność między kierunkiem pionu przewidywanym z kwaternionu a tym zmierzonym przez akcelerometr opisuje funkcja celu:
+\[
+  f = R(q)^{T}\,[0,\ 0,\ 1]^{T} - a_{norm},
+\]
+o składowych ($a_x$, $a_y$, $a_z$ oznaczają tu składowe $a_{norm}$):
+\begin{align*}
+  f_1 &= 2(q_1 q_3 - q_0 q_2) - a_x,\\
+  f_2 &= 2(q_0 q_1 + q_2 q_3) - a_y,\\
+  f_3 &= 1 - 2(q_1^2 + q_2^2) - a_z.
+\end{align*}
+Ma ona 3~wartości, bo jest różnicą dwóch wektorów w osiach x, y, z płytki; gdy $f = 0$, oba kierunki się zgadzają. Następnie obliczany jest gradient funkcji celu względem $q$:
+\[
+  \nabla f = J^{T} f, \qquad
+  J = \begin{bmatrix}
+        -2q_2 & 2q_3  & -2q_0 & 2q_1\\
+        2q_1  & 2q_0  & 2q_3  & 2q_2\\
+        0     & -4q_1 & -4q_2 & 0
+      \end{bmatrix},
+\]
+gdzie $J$ to macierz Jakobiego: jej wiersze odpowiadają składowym $f_1$, $f_2$, $f_3$, a kolumny składowym $q_0$, $q_1$, $q_2$, $q_3$, czyli pokazuje, jak każda składowa kwaternionu wpływa na błąd. Gradient (4~liczby) mówi, jak zmienić cztery składowe kwaternionu, żeby błąd rósł najszybciej -- taka jest podstawowa własność gradientu: wskazuje kierunek, w którym funkcja rośnie najszybciej. Korekcja idzie więc w przeciwną stronę, czyli tam, gdzie błąd maleje najszybciej (metoda najszybszego spadku).
+
+Mając te wartości oraz parametr $\beta = 0,1\jedn{rad/s}$, który określa, jak szybko akcelerometr poprawia orientację, obliczana jest końcowa pochodna kwaternionu:
+\[
+  \dot{q} = \dot{q}_\omega - \beta\,\frac{\nabla f}{\lVert \nabla f \rVert}.
+\]
+Jest to pochodna z giroskopu pomniejszona o niewielką poprawkę od akcelerometru; dzielenie przez $\lVert \nabla f \rVert$ zostawia sam kierunek, a o wielkości poprawki decyduje $\beta$. Nowa wartość kwaternionu wynika z całkowania jawną metodą Eulera, a po każdym kroku kwaternion jest normalizowany, żeby jego długość pozostała równa 1 i opisywał czysty obrót:
+\[
+  q \leftarrow q + \dot{q}\,\Delta t, \qquad
+  q \leftarrow \frac{q}{\lVert q \rVert}, \qquad
+  \lVert q \rVert = \sqrt{q_0^2 + q_1^2 + q_2^2 + q_3^2}.
+\]
+Na końcu kwaternion przeliczany jest na kąty Eulera, ale wyłącznie do prezentacji i porównania wyników z metodą~E, poza pętlą filtru. Wizualizacja w Processingu dostaje kwaternion bezpośrednio.
+
+Parametry $\alpha$ i $\beta$ dobrano na podstawie pomiarów. Te same nagrania przetwarzano dla kilku wartości, a kryterium był błąd kątowy w punktach kontrolnych oraz dryf odchylenia; wartości startowe to $\alpha = 0,98$ i $\beta = 0,1\jedn{rad/s}$.
+
+\end{document}

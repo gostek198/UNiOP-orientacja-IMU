@@ -1,0 +1,28 @@
+KONTROLA IMPLEMENTACJI NA NAGRANIU Z PLYTKI
+===========================================
+plik: UNiOP_nagranie_26.12.06_16-25-14.csv
+probek: 5149, czas: 51.5 s, mediana dt: 10.00 ms
+orientacja poczatkowa [I2]: phi0 = 0.36 deg, theta0 = -0.19 deg;  parametry: alfa = 0.98, beta = 0.1 rad/s
+
+1. KOMPLETNOSC DANYCH
+   utracone wiersze (luki w k): 0  (0.000 %)
+   dt [ms]: mediana 9.999, min 9.984, maks 10.014, probki z dt > 15 ms: 0
+   korekcja z akcelerometru pominieta (k_a = 0): 0.1 % probek
+
+2. NIEZMIENNIK |q| = 1 (metoda M, po normalizacji [M9])
+   maks. ||q| - 1| = 1.74e-07  (zapis CSV ma 7 cyfr po przecinku -> spodziewane < 1e-6)
+
+3. PLYTKA (C++, float) vs PYTHON (orientacja.py, double) - te same probki, te same parametry
+   zgodnosc znacznika k_a: 100.00 % probek
+   pojedynczy krok: E maks 1.7e-04 deg (99,9 %: 1.0e-04),  M maks 1.5e-04 deg (99,9 %: 3.3e-05)
+   caly przebieg:   E maks 3.6e-02 deg,  M maks 6.1e-02 deg
+   wniosek: ZGODNE (prog pojedynczego kroku 0,01 deg)
+
+4. FILTR MADGWICKA: PYTHON vs BIBLIOTEKA REFERENCYJNA ahrs (bez progu |a|, te same dane)
+   maks. kat miedzy wynikami: 6.93e-13 deg  -> ZGODNE
+
+5. CZAS JEDNEJ ITERACJI NA MIKROKONTROLERZE (licznik cykli DWT, 64 MHz)
+   krok                          mediana [us]  99. perc. [us]  maks. [us]
+   E: [E1]-[E7] (Euler)                 26.78           32.52       35.02
+   M: [M1]-[M9] (Madgwick)               4.94            4.94        9.56
+   stosunek median M/E: 0.18;  okres probkowania 10 000 us -> oba kroki zajmuja 0.32 % czasu procesora

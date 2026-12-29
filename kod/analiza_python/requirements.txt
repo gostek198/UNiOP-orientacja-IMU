@@ -1,0 +1,5 @@
+numpy>=1.22
+scipy>=1.8
+matplotlib>=3.5
+# porownanie z implementacja referencyjna filtru Madgwicka (kontrola_implementacji.py):
+ahrs>=0.3.1

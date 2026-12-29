@@ -1,0 +1,28 @@
+TEST ZNANEGO OBROTU I POWROTU (bledy w punktach kontrolnych)
+============================================================
+plik: obrot_syntetyczny.csv
+probek: 3329, czas: 33.3 s, mediana dt: 10.00 ms
+orientacja poczatkowa [I2]: phi0 = -0.08 deg, theta0 = -0.10 deg;  parametry: alfa = 0.98, beta = 0.1 rad/s
+UWAGA: plik zawiera orientacje prawdziwa (dane syntetyczne) - podano tez blad wzgledem prawdy.
+nominalne katy obrotow: 90, 90, 60 deg;  wykryte odcinki spoczynku: 7
+
+ nr typ            czas [s]   os  nominal    kat E    kat M   blad E   blad M  prawda: e_E / e_M
+------------------------------------------------------------------------------------------
+  1 obrot       6.9-   9.7   +Z     90.0   90.087   90.086    0.087    0.086    0.170 / 0.162
+  2 powrot     11.4-  14.2           0.0    0.170    0.173    0.170    0.173    0.233 / 0.227
+  3 obrot      15.9-  18.7   +X     90.0   89.864   89.897    0.136    0.103    0.291 / 0.274
+  4 powrot     20.4-  23.2           0.0    0.211    0.218    0.211    0.218    0.262 / 0.274
+  5 obrot      24.9-  27.7   +Y     60.0   59.858   59.872    0.142    0.128    0.431 / 0.374
+  6 powrot     29.4-  33.1           0.0    0.532    0.344    0.532    0.344    0.562 / 0.383
+
+miara                                                    E (Euler)  M (Madgwick)
+--------------------------------------------------------------------------------
+blad kata obrotu - RMS z 3 pkt [deg]                         0.124         0.107
+blad kata obrotu - maks. [deg]                               0.142         0.128
+blad zamkniecia petli (po powrocie) - RMS z 3 pkt [deg]         0.345         0.256
+blad zamkniecia petli (po powrocie) - maks. [deg]            0.532         0.344
+maks. |theta| metody E w nagraniu [deg]                       59.8
+
+Interpretacja: blad kata obrotu obejmuje blad algorytmu i niedokladnosc ustawienia plytki (1-2 st.).
+Po obrocie wokol osi pionowej (Z) odchylenie nie jest korygowane - blad pochodzi tylko z calkowania
+zyroskopu. Jesli w nagraniu |theta| zblizylo sie do 90 st., metoda E moze miec duzy blad (osobliwosc).

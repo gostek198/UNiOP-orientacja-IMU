@@ -1,0 +1,28 @@
+TEST SPOCZYNKU (dryf odchylenia, stalosc przechylenia i pochylenia)
+===================================================================
+plik: spoczynek_syntetyczny.csv
+probek: 18229, czas: 182.3 s, mediana dt: 10.00 ms
+orientacja poczatkowa [I2]: phi0 = -0.05 deg, theta0 = -0.13 deg;  parametry: alfa = 0.98, beta = 0.1 rad/s
+UWAGA: plik zawiera orientacje prawdziwa (dane syntetyczne) - podano tez blad wzgledem prawdy.
+
+czas nagrania: 3.04 min;  |omega| maks 0.39 deg/s, 99. percentyl 0.25 deg/s
+resztkowy bias zyroskopu (srednia omega po kalibracji [I1]) [deg/s]: +0.0125 / -0.0137 / +0.0179
+
+miara                                                          E (Euler)  M (Madgwick)
+--------------------------------------------------------------------------------------
+dryf odchylenia psi [deg/min] (prosta MNK)                         1.090         1.100
+przewidywany z resztkowego biasu [deg/min]                         1.079         1.079
+zmiana psi od poczatku do konca [deg]                              3.274         3.295
+przechylenie phi - srednia [deg]                                  -0.051        -0.056
+przechylenie phi - odch. standardowe (szum) [deg]                 0.0178        0.0937
+przechylenie phi - zmiana: ost. 5% minus pierwsze 5% [deg]        0.0053       -0.0042
+pochylenie theta - srednia [deg]                                  -0.124        -0.117
+pochylenie theta - odch. standardowe (szum) [deg]                 0.0179        0.0948
+pochylenie theta - zmiana: ost. 5% minus pierwsze 5% [deg]       -0.0092       -0.0135
+kat miedzy E i M: poczatek / koniec [deg]                          0.111         0.110
+blad wzgledem prawdy na koncu [deg] (dane syntetyczne)             3.278         3.297
+udzial probek z korekcja k_a = 1 [%]                               100.0         100.0
+
+Interpretacja: dryf odchylenia jest spodziewany w obu metodach (brak magnetometru) i powinien byc
+zblizony do przewidywanego z resztkowego biasu. Odchylenie std przechylenia i pochylenia to szum
+estymaty w spoczynku - filtr komplementarny (stala waga 1-alfa) zwykle daje mniejszy szum niz Madgwick.

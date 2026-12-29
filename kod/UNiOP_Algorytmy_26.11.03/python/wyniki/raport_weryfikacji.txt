@@ -1,0 +1,82 @@
+UNiOP 2026 - RAPORT WERYFIKACJI IMPLEMENTACJI (orientacja.py)
+====================================================================================================
+Test  Sprawdzana wlasnosc                                                    wartosc prog/oczek.  wynik
+----------------------------------------------------------------------------------------------------
+T01   Algebra kwaternionow (definicje)   (0.1 s)
+        i^2=j^2=k^2=ijk=-1, ij=k                                           0.000e+00   1.000e-15  PASS
+        |p (x) q| = |p||q|                                                 4.441e-16   1.000e-14  PASS
+        R(q)^T R(q) = I                                                    1.776e-15   1.000e-14  PASS
+        det R(q) = 1                                                       1.776e-15   1.000e-14  PASS
+        R(q) v = q (x) v (x) q*                                            1.443e-15   1.000e-14  PASS
+        R(p (x) q) = R(p) R(q)                                             1.388e-15   1.000e-14  PASS
+T02   Konwersje Euler Z-Y-X <-> kwaternion (definicja, scipy)   (0.2 s)
+        R(euler_do_kw) = Rz Ry Rx                                          8.882e-16   1.000e-14  PASS
+        kw_do_euler(euler_do_kw(E)) = E, |theta|<89 st. [rad]              2.220e-14   1.000e-10  PASS
+        euler_do_kw vs scipy (20000 losowych)                              3.331e-16   1.000e-14  PASS
+        kw_do_euler vs scipy [rad]                                         2.154e-14   1.000e-10  PASS
+T03   Katy z akcelerometru [E5] dla a = R^T(-g)   (0.2 s)
+        |phi_a - phi|, |theta_a - theta| [rad]                             2.220e-16   1.000e-10  PASS
+T04   Kinematyka katow Eulera [E3] vs rozniczkowanie numeryczne   (0.2 s)
+        max |analityczne - numeryczne| (wzgl.)                             1.296e-09   1.000e-06  PASS
+T05   Kinematyka kwaternionu [M2] vs rozniczkowanie numeryczne   (0.1 s)
+        max |q_dot_omega - dq/dt num.|                                     1.559e-10   1.000e-08  PASS
+T06   Funkcja celu, jakobian i gradient Madgwicka [M4]-[M5]   (0.6 s)
+        f = R(q)^T z - a_norm (wzory skladowych)                           0.000e+00   1.000e-14  PASS
+        J analityczny vs numeryczny                                        3.108e-10   1.000e-08  PASS
+        J^T f = grad(1/2 |f|^2) numeryczny                                 5.345e-10   1.000e-08  PASS
+        gradient w kodzie [M5] = J^T f                                     5.329e-15   1.000e-14  PASS
+T07   Filtr Madgwicka vs biblioteka referencyjna ahrs   (0.6 s)
+        S3_gwaltowny: max blad katowy [deg]                                3.716e-14   1.000e-09  PASS
+        S3_gwaltowny: max |dq| skladowych                                  3.331e-16   1.000e-11  PASS
+        S2_obrot_i_powrot: max blad katowy [deg]                           2.304e-13   1.000e-09  PASS
+        S2_obrot_i_powrot: max |dq| skladowych                             1.721e-15   1.000e-11  PASS
+T08   Zbieznosc calkowania (alfa=1, beta=0, dane bez bledow)   (3.6 s)
+        max |theta| trajektorii [deg] (z dala od osobliwosci)              3.412e+01   7.000e+01  PASS
+        E: blad przy dt=10 ms [deg]                                        7.252e-01   1.000e+00  PASS
+        M: blad przy dt=10 ms [deg]                                        5.426e-01   1.000e+00  PASS
+        E: rzad zbieznosci (oczekiwany 1)                                  1.000e+00   1.000e+00  PASS
+        M: rzad zbieznosci (oczekiwany 1)                                  9.998e-01   1.000e+00  PASS
+        |E - M| przy dt=10 ms [deg]                                        5.661e-01         nan  PASS
+        |E - M| -> 0 jak dt (rzad, oczekiwany 1): ta sama orientacja       1.001e+00   1.000e+00  PASS
+T09   Niezmiennik |q| = 1 i brak wartosci niesk. (dlugi przebieg)   (1.0 s)
+        max ||q| - 1| po 30 000 krokach                                    3.331e-16   1.000e-14  PASS
+        wszystkie kroki poprawne i skonczone                               1.000e+00   1.000e+00  PASS
+T10   Korekcja z akcelerometru: zbieznosc od bledu poczatkowego (spoczynek)   (0.2 s)
+        E: stala czasowa tau [s] vs -dt/ln(alfa) = 0.4950                  4.941e-01   4.950e-01  PASS
+        E: blad po 10 s [deg]                                              4.116e-08   1.000e-06  PASS
+        M: predkosc korekcji [deg/s] vs 2 beta = 11.459                    1.139e+01   1.146e+01  PASS
+        M: amplituda cyklu granicznego [deg] <= 2 beta dt                  9.232e-02   1.146e-01  PASS
+T11   Korekcja przechylenia przy przejsciu przez +-180 st. (operacja wrap)   (0.0 s)
+        phi po 1 kroku [deg] (oczekiwane 179.04, nie ~0)                   1.790e+02   1.790e+02  PASS
+        wrap(pi) = pi, wrap(-pi) = pi  (przedzial (-pi, pi])               6.283e+00   6.283e+00  PASS
+        postac przyrostowa = alfa*phi_p + (1-alfa)*phi_a (z dala od +-180)   0.000e+00   1.000e-15  PASS
+T12   Przygotowanie danych [A2]-[A5] i inicjalizacja [I1]-[I3]   (0.0 s)
+        [A2] a_+ -> +1 g, a_- -> -1 g                                      1.110e-16   1.000e-12  PASS
+        [A4] przepelnienie micros(), przerwa > 50 ms, dt = 0               1.000e+00   1.000e+00  PASS
+        [A5] k_a dla |a| = 0.79/0.8/1.0/1.2/1.21/0 g                       1.000e+00   1.000e+00  PASS
+        [I1] |b_est - b| [deg/s] <= 4 sigma/sqrt(N)                        1.299e-03   8.854e-03  PASS
+        [I2] phi_0, theta_0 z akcelerometru [deg]                          2.147e-14   1.000e-12  PASS
+        [I3] q_0 = q(phi_0, theta_0, 0) zgodny z orientacja                3.967e-16   1.000e-12  PASS
+        [I2] akceptacja spoczynku / odrzucenie ruchu i drgan               1.000e+00   1.000e+00  PASS
+T13   Miara bledu katowego [P2]   (0.3 s)
+        e(q, q) = 0, e(-q, q) = 0                                          1.241e-16   1.000e-07  PASS
+        e = kat obrotu gamma (0..180 st.) [rad]                            8.882e-16   1.000e-12  PASS
+        postac atan2 = postac 2 arccos (gamma > 0.06 st.)                  2.844e-13   1.000e-10  PASS
+        maly kat 1e-8 rad odtworzony (wzgl.)                               6.077e-09   1.000e-06  PASS
+T14   Dryf odchylenia w spoczynku vs wzory analityczne [P3]   (1.2 s)
+        E (phi=4, theta=-3): dryf [deg/min] vs oczek. 2.9130               2.913e+00   2.913e+00  PASS
+        M (phi=4, theta=-3): dryf [deg/min] vs oczek. 2.9992               2.999e+00   2.999e+00  PASS
+        E (phi=0, theta=30): dryf [deg/min] vs oczek. 3.4641               3.463e+00   3.464e+00  PASS
+        M (phi=0, theta=30): dryf [deg/min] vs oczek. 1.6981               1.698e+00   1.698e+00  PASS
+        E (phi=20, theta=-35): dryf [deg/min] vs oczek. 2.9404             2.941e+00   2.940e+00  PASS
+        M (phi=20, theta=-35): dryf [deg/min] vs oczek. 3.0055             3.006e+00   3.005e+00  PASS
+T15   Wspolne warunki: ta sama probka, dt i znacznik k_a dla obu metod   (0.2 s)
+        k_a = (0.8 g <= |a_m| <= 1.2 g) dla kazdej probki                  1.000e+00   1.000e+00  PASS
+        k_a = 0  <=>  alfa = 1 / beta = 0 (sam zyroskop)                   0.000e+00   1.000e-15  PASS
+        udzial probek z korekcja w S3 [%]                                  8.510e+01         nan  PASS
+T16   Madgwick: wyprzedzenie o 1 probke (gradient dla q z poprzedniej iteracji)   (0.2 s)
+        M: max bledu pionu [deg] vs omega*dt w tej chwili                  9.868e-01   8.998e-01  PASS
+        M: ta sama estymata vs prawda z chwili t_(k+1) [deg] <= 2 beta dt   8.684e-02   1.146e-01  PASS
+        E (korekcja po predykcji): max bledu pionu [deg]                   2.187e-01         nan  PASS
+----------------------------------------------------------------------------------------------------
+PODSUMOWANIE: 60/60 sprawdzen zaliczonych

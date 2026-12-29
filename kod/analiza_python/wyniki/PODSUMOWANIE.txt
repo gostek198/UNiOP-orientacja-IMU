@@ -1,0 +1,31 @@
+UNiOP 2026 - PODSUMOWANIE WYNIKOW TESTOW NA NAGRANIACH (do rozdz. 5 raportu)
+============================================================================
+folder: nagrania_przykladowe
+
+Tabela A. Test spoczynku
+nagranie                     czas [min]  dryf psi E  dryf psi M  przewid.  szum th E  szum th M
+-----------------------------------------------------------------------------------------------
+spoczynek_syntetyczny               3.0       1.090       1.100     1.079     0.0179     0.0948
+(dryf w deg/min, szum = odch. std pochylenia w deg)
+
+Tabela B. Test znanego obrotu i powrotu (RMS bledow w punktach kontrolnych [deg])
+nagranie                       obrot E   obrot M  powrot E  powrot M
+--------------------------------------------------------------------
+obrot_syntetyczny                0.124     0.107     0.345     0.256
+
+Tabela C. Gwaltowne ruchy i theta ~ 90 st.
+nagranie                     powrot E powrot M  pion E  pion M t_ust E t_ust M maks E-M maks|th|
+------------------------------------------------------------------------------------------------
+gwaltowny_syntetyczny            3.51     3.20    0.02    0.12    0.00    0.00     54.7     90.0
+(powrot = blad po powrocie, pion = blad pionu po powrocie [deg], t_ust = czas ustalenia [s])
+
+Tabela D. Kontrola implementacji i czas iteracji
+nagranie                      luki    krok E    krok M      ahrs czas E [us] czas M [us]
+----------------------------------------------------------------------------------------
+gwaltowny_syntetyczny            0   6.0e-04   2.9e-04     1e-13           -           -
+obrot_syntetyczny                0   9.9e-05   1.0e-04     3e-13           -           -
+spoczynek_syntetyczny            0   8.3e-05   9.9e-04     4e-13           -           -
+(krok = maks. roznica pojedynczego kroku plytka vs Python [deg]; ahrs = Python vs biblioteka ahrs [deg];
+ czas = mediana/maks. jednej iteracji)
+
+Dobor alfa i beta: wyniki/dobor_parametrow.txt i dobor_parametrow.png

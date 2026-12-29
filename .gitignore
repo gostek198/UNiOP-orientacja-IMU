@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Pliki powstające przy kompilacji
+build/
+*.o
+*.exe
+*.elf
+*.hex
+*.uf2
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# Ustawienia lokalne wizualizacji (numer portu) i zrzuty
+kod/UNiOP_Wizualizacja/ustawienia.txt
+kod/UNiOP_Wizualizacja/zrzuty/
+
+# Pliki tymczasowe Office i systemu
+~$*
+Thumbs.db
+desktop.ini
+.DS_Store

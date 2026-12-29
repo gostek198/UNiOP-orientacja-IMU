@@ -1,0 +1,273 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{tlo}{RGB}{246,246,244}
+\definecolor{koment}{RGB}{110,110,110}
+\lstset{
+  language=C++, basicstyle=\ttfamily\footnotesize, backgroundcolor=\color{tlo},
+  commentstyle=\color{koment}\itshape, keywordstyle=\bfseries, columns=fullflexible,
+  frame=single, rulecolor=\color{black!20}, breaklines=true, xleftmargin=2pt, xrightmargin=2pt,
+  aboveskip=6pt, belowskip=6pt, showstringspaces=false
+}
+\setlist{itemsep=2pt, topsep=4pt}
+\newcommand{\kod}[1]{\texttt{#1}}
+
+\title{Wyzwania projektu\\[2pt]\large Reprezentacja i porównanie orientacji przestrzennej:\\ kąty Eulera i kwaterniony na podstawie danych z IMU}
+\author{Krystian Gostomski \quad·\quad UNiOP 2026}
+\date{grudzień 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+% =============================================================================
+\section{Wiedza: zapis orientacji}
+% =============================================================================
+Orientacja opisuje obrót układu ciała (płytki) względem układu odniesienia. W projekcie przyjęto układ
+odniesienia z osią $Z$ w górę, $\mathbf{g}=[0,\,0,\,-9{,}81]^T$\,m/s$^2$, a odchylenie mierzy się względem
+położenia początkowego (brak magnetometru).
+
+\subsection{Kąty Eulera}
+\begin{itemize}
+  \item \textbf{Definicja.} Trzy kolejne obroty wokół osi układu; w projekcie kolejność Z-Y-X:
+        \[ R=R_z(\psi)\,R_y(\theta)\,R_x(\varphi), \]
+        gdzie $\varphi$ -- przechylenie (roll), $\theta$ -- pochylenie (pitch), $\psi$ -- odchylenie (yaw).
+  \item \textbf{Zaleta.} Trzy liczby o bezpośrednim znaczeniu fizycznym, czytelne dla człowieka.
+  \item \textbf{Kinematyka.} Zmiany kątów zależą od bieżącej orientacji i zawierają $\cos\theta$ w mianowniku:
+  \begin{gather*}
+    \dot\varphi=\omega_x+(\omega_y\sin\varphi+\omega_z\cos\varphi)\tan\theta,\qquad
+    \dot\theta=\omega_y\cos\varphi-\omega_z\sin\varphi,\\
+    \dot\psi=\frac{\omega_y\sin\varphi+\omega_z\cos\varphi}{\cos\theta}.
+  \end{gather*}
+  \item \textbf{Blokada przegubów (gimbal lock).} Dla $\theta=\pm90^\circ$ oś obrotu $\varphi$ pokrywa się
+        z osią obrotu $\psi$ -- układ traci jeden stopień swobody i wyznaczalna jest tylko suma lub różnica
+        $\varphi$ i $\psi$, a nie każdy kąt osobno. Jest to własność \emph{zapisu}, a nie błąd pomiaru.
+  \item \textbf{Złe uwarunkowanie.} W pobliżu $\theta=\pm90^\circ$ czynnik $1/\cos\theta$ wzmacnia błędy
+        pomiaru giroskopu (w pokazie na płytce do 194 razy); małe zmiany pomiaru dają duże zmiany $\varphi$ i $\psi$.
+        Dzielenie trzeba zabezpieczyć progiem ($\cos\theta\ge10^{-3}$), co chroni tylko przed dzieleniem przez zero.
+  \item \textbf{Inne kłopoty.} Zawijanie kątów przy $\pm180^\circ$ (korekcja musi iść najkrótszą drogą),
+        kąty zależą od przyjętej kolejności obrotów (12 możliwych konwencji).
+\end{itemize}
+
+\subsection{Kwaterniony}
+\begin{itemize}
+  \item \textbf{Definicja.} $q=q_0+q_1 i+q_2 j+q_3 k$, $\;i^2=j^2=k^2=ijk=-1$. Orientację opisują kwaterniony
+        jednostkowe: $q_0^2+q_1^2+q_2^2+q_3^2=1$ (cztery liczby, trzy stopnie swobody).
+  \item \textbf{Interpretacja: jeden obrót.} Obrót o kąt $\alpha$ wokół osi o wersorze $\mathbf{n}$:
+        \[ q=\left[\cos\tfrac{\alpha}{2},\;\mathbf{n}\sin\tfrac{\alpha}{2}\right]. \]
+        Pojedyncza składowa nie ma samodzielnego znaczenia, dlatego wynik przelicza się na kąty tylko do prezentacji.
+  \item \textbf{Dwuznaczność.} $q$ i $-q$ opisują ten sam obrót (to jedyna niejednoznaczność zapisu).
+  \item \textbf{Składanie i obrót wektora.} Obroty składa się iloczynem kwaternionów $q_1\otimes q_2$, a wektor
+        obraca się wzorem $\mathbf{v}'=q\otimes[0,\mathbf{v}]\otimes q^*$.
+  \item \textbf{Kinematyka bez osobliwości.} $\dot q=\tfrac12\,q\otimes[0,\boldsymbol\omega]$ -- równanie
+        liniowe względem $q$, bez funkcji trygonometrycznych i dzielenia, poprawne w każdej orientacji.
+  \item \textbf{Wymaganie: normalizacja.} Całkowanie numeryczne zmienia długość $q$, więc po każdym kroku
+        $q\leftarrow q/\|q\|$.
+  \item \textbf{Miara błędu.} Kąt między orientacjami: $e=2\,\mathrm{atan2}\big(\|\mathbf{q}_{\Delta,v}\|,|q_{\Delta,0}|\big)$,
+        $q_\Delta=q_\mathrm{ref}^*\otimes q_\mathrm{est}$ -- jedna liczba, niezależna od zapisu.
+\end{itemize}
+
+\subsection{Porównanie}
+\begin{center}\small
+\begin{tabular}{>{\raggedright}p{3.2cm}>{\raggedright}p{5.6cm}>{\raggedright\arraybackslash}p{5.6cm}}
+\toprule
+Cecha & Kąty Eulera & Kwaterniony \\
+\midrule
+Liczby / stopnie swobody & 3 / 3 & 4 (z warunkiem $\|q\|=1$) / 3 \\
+Czytelność & bezpośrednia & wymaga przeliczenia \\
+Osobliwość & $\theta=\pm90^\circ$ (gimbal lock) & brak \\
+Kinematyka & nieliniowa, dzielenie przez $\cos\theta$ & liniowa, jedno mnożenie \\
+Operacje dodatkowe & zawijanie $\pm180^\circ$ & normalizacja $q$ \\
+Czas kroku filtru (płytka) & 26,8\,µs (filtr komplementarny) & 4,9\,µs (filtr Madgwicka) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Estymacja orientacji z IMU}
+Giroskop podaje prędkość kątową -- po scałkowaniu orientacja ,,odpływa'' (dryf). Akcelerometr w spoczynku
+pokazuje kierunek grawitacji, ale jest zaszumiony i przy ruchu myli przyspieszenie z grawitacją. Oba filtry
+łączą te źródła: \emph{predykcja} z giroskopu i \emph{korekcja} przechylenia i pochylenia z akcelerometru
+(tylko gdy $0{,}8\le\|\mathbf a\|/g\le1{,}2$). Odchylenia $\psi$ grawitacja nie obserwuje, więc dryfuje
+w obu metodach.
+
+% =============================================================================
+\section{Wyzwanie główne: zamieranie płytki po ok. 1 minucie}
+% =============================================================================
+\subsection{Objawy}
+\begin{itemize}
+  \item Po kilkudziesięciu sekundach pomiaru płytka przestawała wysyłać dane -- w tabeli, w trybie CSV
+        i w programie Processing; pomagał tylko przycisk RESET.
+  \item Płytka nie była całkowicie zawieszona: odpowiadała na komendy (\kod{c}, \kod{t}) nagłówkiem, ale nie
+        wysyłała żadnego wiersza danych ani komunikatu kontrolnego.
+  \item Zatrzymanie zdarzało się zwykle w trakcie ruszania płytką, dlatego początkowo podejrzewano szybkie
+        ruchy, połączenie USB-C i czujnik IMU.
+\end{itemize}
+
+\subsection{Przyczyna}
+Projekt mierzy czas jednej iteracji filtrów licznikiem cykli \textbf{DWT} (Data Watchpoint and Trace) --
+sprzętowym modułem procesora ARM Cortex-M, którego 32-bitowy licznik \kod{CYCCNT} zlicza takty zegara 64\,MHz.
+Szkic włącza go przy starcie. W pakiecie ,,Seeed nRF52 Boards'' funkcja \kod{micros()} ma wtedy postać:
+\begin{lstlisting}
+return dwt_enabled() ? (DWT->CYCCNT / 64) : tick2us(xTaskGetTickCount());
+\end{lstlisting}
+Licznik 32-bitowy przy 64\,MHz przepełnia się co $2^{32}/64\,000\,000\approx\mathbf{67{,}1\,s}$, więc
+\kod{micros()} spada do zera co 67,1\,s -- a nie po $2^{32}$\,µs $\approx71{,}6$\,min, jak zakładał kod.
+
+Pętla wykonuje odczyt co 10\,ms według harmonogramu:
+\begin{lstlisting}
+const uint32_t teraz = micros();
+if ((int32_t)(teraz - nastepnyOdczytUs) < 0) return;   // jeszcze nie czas
+nastepnyOdczytUs += OKRES_US;                          // kolejny termin: +10 000 us
+\end{lstlisting}
+Zapis jest odporny na przepełnienie tylko przy okresie $2^{32}$. Po spadku \kod{micros()} do zera:
+\[
+  \text{teraz}-\text{termin}\approx 3\,000-67\,105\,000<0 ,
+\]
+czyli ,,jeszcze nie czas'' -- \textbf{na zawsze}. Pętla obsługiwała komendy, ale nie wykonała już żadnego odczytu.
+Ponieważ start z kalibracją trwa 9--15\,s, zatrzymanie następowało po kilkudziesięciu sekundach pomiaru.
+Nagranie pokazu (51,5\,s) zakończyło się tuż przed przepełnieniem, dlatego było kompletne.
+
+\subsection{Rozwiązanie}
+Funkcja \kod{zegarUs()} tworzy ciągły licznik mikrosekund: wykrywa każdy powrót \kod{micros()} do zera
+i dolicza brakujący okres $2^{32}/64=67\,108\,864$\,µs.
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+uint32_t zegarUs()
+{
+    static uint32_t poprzedni = 0, przesuniecie = 0;
+    const uint32_t r = micros();
+    if (okresMicros != 0U && r < poprzedni && (poprzedni - r) > okresMicros / 2U)
+        przesuniecie += okresMicros;          // micros() wrocilo do zera
+    poprzedni = r;
+    return r + przesuniecie;
+}
+\end{lstlisting}
+\end{minipage}
+\begin{itemize}
+  \item $2^{32}$ jest wielokrotnością okresu ($64\cdot67\,108\,864$), więc wynik zachowuje się jak zwykły licznik
+        modulo $2^{32}$ -- harmonogram i liczenie $\Delta t$ działają bez zmian.
+  \item Okres ustawiany jest tylko dla pakietu Seeed / Adafruit przy włączonym DWT
+        (makro \kod{ARDUINO\_\allowbreak NRF52\_\allowbreak ADAFRUIT}); dla innych pakietów
+        \kod{okresMicros}~$=0$.
+  \item Wszystkie odczyty czasu w szkicu korzystają z \kod{zegarUs()}; funkcję wywołuje też każdy odczyt
+        czujnika, więc nie przegapi przepełnienia nawet w długich pętlach kalibracji (wymagane częściej niż co 33\,s).
+  \item Pomiar czasu iteracji licznikiem DWT pozostał bez zmian (różnice cykli modulo $2^{32}$ są poprawne).
+\end{itemize}
+
+\subsection{Weryfikacja}
+\begin{itemize}
+  \item Atrapa płytki na komputerze otrzymała \kod{micros()} przepełniające się co 67,1\,s.
+  \item Bez poprawki dane urwały się po \textbf{16,3\,s} pomiaru -- ten sam objaw co na płytce.
+  \item Z poprawką: \textbf{141\,s} ciągłych danych przez dwa przepełnienia, $\Delta t=10{,}00$\,ms, bez luk.
+  \item Test pozostał na stałe w \kod{test\_szkicu.py}; działanie na płytce potwierdzono.
+\end{itemize}
+
+\subsection{Wnioski}
+Biblioteczna funkcja czasu może mieć inny okres przepełnienia niż w dokumentacji Arduino -- zależnie od
+pakietu płytek i włączonych peryferiów. Objaw (,,brak danych'') był identyczny jak przy awarii czujnika,
+dlatego rozstrzygnęło dopiero wykluczanie kolejnych hipotez i odtworzenie błędu na komputerze.
+
+% =============================================================================
+\section{Wyzwanie: odrzucanie poprawnych próbek przy szybkim ruchu}
+% =============================================================================
+\begin{itemize}
+  \item \textbf{Problem.} Krok walidacji [A1] odrzucał próbki z $|a|>8$\,g lub $|\omega|>2000^\circ$/s, choć
+        czujnik pracuje w zakresie $\pm16$\,g i $\pm2000^\circ$/s (przetwornik podaje do 15,99\,g i
+        2293,7$^\circ$/s). Przy potrząsaniu odrzucane były serie próbek; po przerwie dłuższej niż 50\,ms
+        $\Delta t$ zastępowano krokiem nominalnym, więc obrót z przerwy był tracony.
+  \item \textbf{Skutek (symulacja S5, do 2150$^\circ$/s i 10\,g).} Luki w danych (1379 zamiast 1429 próbek)
+        i błąd orientacji do 180$^\circ$ w obu metodach.
+  \item \textbf{Rozwiązanie.} Granice [A1] równe zakresowi przetwornika (16,5\,g, 2300$^\circ$/s), zgodnie
+        z opisem algorytmu (,,poza zakresem pomiarowym''); próbki w nasyceniu są przyjmowane i zliczane osobno.
+  \item \textbf{Wynik.} Dane ciągłe; błąd metody M po bardzo szybkim ruchu spadł do 21$^\circ$.
+\end{itemize}
+
+% =============================================================================
+\section{Wyzwanie: osobliwość metody E -- pokazanie i zmierzenie}
+% =============================================================================
+\begin{itemize}
+  \item \textbf{Wizualizacja.} W programie Processing metoda E jest pokazana jako przeguby kardana
+        (pierścienie $\varphi$, $\theta$, $\psi$) -- przy $\theta\to\pm90^\circ$ widać, jak osie $\varphi$ i $\psi$
+        ustawiają się w jednej linii; metoda M -- jako oś i kąt obrotu kwaternionu.
+  \item \textbf{Pomiar na płytce.} Przy $\theta\approx89^\circ$ różnica między metodami doszła do
+        105$^\circ$, a po powrocie do położenia płaskiego została trwała różnica 7,0$^\circ$ w odchyleniu
+        ($\psi_E=-8{,}8^\circ$, $\psi_M=-1{,}8^\circ$), przy poprawnym pionie w obu metodach.
+  \item \textbf{Testy zgodności.} Przy $\theta\approx90^\circ$ porównanie całego przebiegu płytki (float)
+        z Pythonem (double) rozjeżdża się, bo $1/\cos\theta$ wzmacnia różnice zaokrągleń. Poprawność wzorów
+        sprawdza więc test \emph{pojedynczego kroku} (stan płytki przed krokiem wstawiony do Pythona):
+        różnice $\le2\cdot10^{-4}$\,°.
+\end{itemize}
+
+% =============================================================================
+\section{Wyzwanie: transmisja danych 100\,Hz przez USB}
+% =============================================================================
+\begin{itemize}
+  \item \textbf{Szybkość wysyłania.} \kod{Serial.print(float)} wysyła liczbę znak po znaku (w rdzeniu mbed
+        każdy znak to osobna transmisja USB). Rozwiązanie: wiersz składany w buforze (klasa \kod{Linia})
+        i wysyłany jednym \kod{Serial.write()}, bez \kod{printf}.
+  \item \textbf{Różnice pakietów płytek.} W rdzeniu mbed \kod{Serial.availableForWrite()} zawsze zwraca 0,
+        a \kod{if (!Serial)} wywołuje \kod{delay(1)} -- szkic używa \kod{Serial.dtr()}.
+  \item \textbf{Pętla nie czeka na komputer.} Wiersze danych są wysyłane tylko wtedy, gdy mieszczą się
+        w buforze; wiersz niewysłany widać jako lukę w numerze próbki \kod{k}.
+  \item \textbf{Odbiór w Processing.} \kod{serialEvent()} uruchamia się tylko, gdy ostatni bajt paczki USB
+        (64\,B) to \kod{\textbackslash n} -- wiersze gromadziły się i obraz się opóźniał. Rozwiązanie: odczyt
+        wszystkich pełnych wierszy w każdej klatce \kod{draw()}.
+  \item \textbf{Ponowne łączenie.} Po ciszy na porcie program otwiera go ponownie (2\,s, gdy dane płynęły).
+\end{itemize}
+
+% =============================================================================
+\section{Wyzwanie: trafna diagnoza błędów}
+% =============================================================================
+\begin{itemize}
+  \item \textbf{Fałszywy trop.} Pierwsza analiza zamierania (port COM odczytany programem w Pythonie: nagłówek,
+        brak danych) wskazała na czujnik IMU, który rzekomo przestał odpowiadać na magistrali I2C.
+        Dodano automatyczny restart czujnika (wyłączenie magistrali, odcięcie zasilania czujnika, ponowna
+        inicjalizacja z zegarem I2C 100\,kHz).
+  \item \textbf{Weryfikacja hipotezy.} Nowy szkic znowu zamarł, ale \emph{bez komunikatu o błędzie czujnika}
+        -- to wykluczyło czujnik i doprowadziło do przyczyny z rozdz.~2. Restart czujnika pozostał jako
+        zabezpieczenie.
+  \item \textbf{Narzędzia diagnostyczne w szkicu.} Liczniki odrzuconych próbek, nasyceń, najdłuższej przerwy
+        między próbkami, restartów czujnika oraz przyczyna uruchomienia (rejestr \kod{RESETREAS}) -- pozwalają
+        odróżnić błąd programu od zaniku zasilania.
+  \item \textbf{Dwie kopie projektu.} Program Processing uruchamiano ze starej kopii folderu -- nagrania
+        i poprawki trafiały do różnych miejsc. Wniosek: jeden folder roboczy.
+\end{itemize}
+
+% =============================================================================
+\section{Wyzwanie: konwencje, kalibracja i wspólne warunki porównania}
+% =============================================================================
+\begin{itemize}
+  \item \textbf{Układ odniesienia.} Zamiast NED (oś $Z$ w dół) przyjęto oś $Z$ w górę -- w spoczynku
+        akcelerometr wskazuje $+g$ na osi $Z$, co jest zgodne ze wzorami na $\varphi_a$, $\theta_a$ i z filtrem
+        Madgwicka. Przejście do FRD to stały obrót o 180$^\circ$ wokół $X$, tylko przy prezentacji.
+  \item \textbf{Kalibracja.} Bias giroskopu z 1000 próbek przy każdym starcie (z kontrolą, czy płytka była
+        nieruchoma); akcelerometr -- kalibracja 6-pozycyjna: $o=(a_++a_-)/2$, $k=2/(a_+-a_-)$.
+  \item \textbf{Uczciwe porównanie.} Obie metody dostają tę samą próbkę, ten sam $\Delta t$, tę samą decyzję
+        o korekcji $k_a$ i ten sam stan początkowy; wyniki porównuje się jedną miarą $e$.
+\end{itemize}
+
+% =============================================================================
+\section{Wyzwanie: weryfikacja bez systemu odniesienia}
+% =============================================================================
+\begin{itemize}
+  \item \textbf{Brak wzorca.} Bez systemu motion capture prawdziwa orientacja płytki nie jest znana.
+  \item \textbf{Dane syntetyczne.} Symulator z modelem pomiaru (szum, bias, kwantyzacja) daje dane o znanej
+        orientacji; cały szkic uruchomiono na komputerze z atrapą czujnika i porównano z Pythonem
+        i biblioteką \kod{ahrs} (różnice $\le7\cdot10^{-13}$\,°).
+  \item \textbf{Odniesienia na płytce.} Kąt między metodami oraz błąd pionu względem akcelerometru
+        w spoczynku (akcelerometr mierzy wtedy samą grawitację).
+\end{itemize}
+
+\end{document}

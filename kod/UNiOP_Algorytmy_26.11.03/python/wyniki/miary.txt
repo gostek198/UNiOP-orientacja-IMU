@@ -1,0 +1,31 @@
+UNiOP 2026 - miary porownawcze na danych syntetycznych (alfa=0.98, beta=0.1 rad/s)
+==================================================================================================
+scen. miara                                                              E (Euler)    M (Madgwick)
+--------------------------------------------------------------------------------------------------
+S1    dryf odchylenia [deg/min] (wzor: E 1.190, M 1.230)                     1.201           1.246
+S1    odch. std przechylenia [deg]                                           0.019           0.096
+S1    odch. std pochylenia [deg]                                             0.017           0.094
+S1    RMS bledu pionu [deg]                                                  0.127           0.183
+S2    e w punkcie 'kontrola_Z90' [deg]                                       0.187           0.203
+S2    e w punkcie 'kontrola_powrot_Z' [deg]                                  0.248           0.265
+S2    e w punkcie 'kontrola_X90' [deg]                                       0.305           0.333
+S2    e w punkcie 'kontrola_powrot_X' [deg]                                  0.274           0.302
+S2    e w punkcie 'kontrola_Y60' [deg]                                       0.460           0.374
+S2    e w punkcie 'kontrola_koniec' [deg]                                    0.598           0.457
+S2    RMS e / max e [deg]                                            0.361 / 0.615   0.396 / 1.257
+S2    RMS bledu pionu [deg]                                                  0.178           0.304
+S3    max e podczas ruchu [deg]                                             15.346           2.818
+S3    max bledu pionu podczas ruchu [deg]                                   15.284           2.608
+S3    czas ustalenia bledu pionu < 1.0 st. [s]                               0.020           0.000
+S3    e na koncu (12 s po ruchu) [deg]                                       0.357           0.510
+S3    udzial probek z korekcja k_a=1 [%]                                    85.100          85.100
+S3    max e podczas ruchu [deg] (bez progu |a|)                             19.729           2.792
+S3    max bledu pionu podczas ruchu [deg] (bez progu |a|)                   19.728           2.572
+S3    czas ustalenia bledu pionu < 1.0 st. [s] (bez progu |a|)               0.000           0.000
+S3    e na koncu (12 s po ruchu) [deg] (bez progu |a|)                       0.566           0.524
+S4    max e w 'postoj_80' [deg]                                              0.894           0.486
+S4    max e w 'postoj_89' [deg]                                              8.535           0.396
+S4    max e w 'postoj_100' [deg]                                             1.998           0.403
+S4    e po 'powrot_80' (ost. 1 s) [deg]                                      0.410           0.164
+S4    e po 'powrot_89' (ost. 1 s) [deg]                                      6.720           0.178
+S4    e po 'powrot_100' (ost. 1 s) [deg]                                     2.131           0.245

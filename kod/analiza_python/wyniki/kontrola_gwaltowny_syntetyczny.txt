@@ -1,0 +1,28 @@
+KONTROLA IMPLEMENTACJI NA NAGRANIU Z PLYTKI
+===========================================
+plik: gwaltowny_syntetyczny.csv
+probek: 3129, czas: 31.3 s, mediana dt: 10.00 ms
+orientacja poczatkowa [I2]: phi0 = -0.07 deg, theta0 = -0.10 deg;  parametry: alfa = 0.98, beta = 0.1 rad/s
+UWAGA: plik zawiera orientacje prawdziwa (dane syntetyczne) - podano tez blad wzgledem prawdy.
+
+1. KOMPLETNOSC DANYCH
+   utracone wiersze (luki w k): 0  (0.000 %)
+   dt [ms]: mediana 10.000, min 10.000, maks 10.001, probki z dt > 15 ms: 0
+   korekcja z akcelerometru pominieta (k_a = 0): 15.1 % probek
+
+2. NIEZMIENNIK |q| = 1 (metoda M, po normalizacji [M9])
+   maks. ||q| - 1| = 1.85e-07  (zapis CSV ma 7 cyfr po przecinku -> spodziewane < 1e-6)
+
+3. PLYTKA (C++, float) vs PYTHON (orientacja.py, double) - te same probki, te same parametry
+   zgodnosc znacznika k_a: 100.00 % probek
+   pojedynczy krok: E maks 6.0e-04 deg (99,9 %: 9.5e-05),  M maks 2.9e-04 deg (99,9 %: 3.3e-05)
+   caly przebieg:   E maks 1.0e-01 deg,  M maks 1.8e-04 deg
+   (E: w nagraniu |theta| > 80 st. - tam male roznice zaokraglen sa wzmacniane przez 1/cos(theta),
+    dlatego o poprawnosci wzorow E swiadczy test pojedynczego kroku)
+   wniosek: ZGODNE (prog pojedynczego kroku 0,01 deg)
+
+4. FILTR MADGWICKA: PYTHON vs BIBLIOTEKA REFERENCYJNA ahrs (bez progu |a|, te same dane)
+   maks. kat miedzy wynikami: 1.14e-13 deg  -> ZGODNE
+
+5. CZAS JEDNEJ ITERACJI NA MIKROKONTROLERZE (licznik cykli DWT, 64 MHz)
+   brak pomiaru (kolumny cykle_E/cykle_M = 0: dane syntetyczne albo rdzen bez DWT)

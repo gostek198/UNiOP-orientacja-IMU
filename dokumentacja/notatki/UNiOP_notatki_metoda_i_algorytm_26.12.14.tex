@@ -1,0 +1,411 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{4pt}
+\newcommand{\kod}[1]{\texttt{#1}}
+\newcommand{\pyt}[1]{\par\medskip\noindent\textbf{#1}\enspace}
+\DeclareMathOperator{\atantwo}{atan2}
+\DeclareMathOperator{\wrap}{wrap}
+\DeclareMathOperator{\tg}{tg}
+
+\title{Notatki do omówienia metody obliczeń i algorytmu\\[2pt]\large Reprezentacja i porównanie orientacji przestrzennej:\\ kąty Eulera i kwaterniony na podstawie danych z IMU}
+\author{inż. Krystian Gostomski \quad·\quad UNiOP 2026}
+\date{14 grudnia 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+% =============================================================================
+\section{O co chodzi w projekcie}
+% =============================================================================
+Orientację obiektu można opisać na kilka sposobów, a wybór opisu decyduje o postaci równań, o tym, czy
+obliczenia pozostają poprawne w szczególnych położeniach, i o koszcie obliczeń. W projekcie porównuję dwa
+najczęściej stosowane opisy: kąty Eulera i kwaterniony jednostkowe. Orientacji nie da się zmierzyć
+bezpośrednio. Czujnik IMU płytki XIAO nRF52840 Sense (LSM6DS3TR-C, bez magnetometru) podaje tylko prędkość
+kątową z giroskopu i przyspieszenie z akcelerometru, a orientację trzeba z nich wyliczyć.
+
+Każde z tych źródeł osobno zawodzi. Scałkowana prędkość kątowa daje płynny wynik, ale każdy mały błąd pomiaru
+się sumuje i orientacja powoli odpływa. Zmierzone przyspieszenie w spoczynku wskazuje pion i nie odpływa, ale
+jest zaszumione, w ruchu zawiera także przyspieszenie samej płytki i nie mówi nic o obrocie wokół pionu. Dlatego
+obie metody działają tak samo w dwóch etapach: najpierw \textbf{przewidują} orientację z giroskopu, a potem lekko
+\textbf{korygują} przechylenie i pochylenie tak, żeby zgadzały się z kierunkiem grawitacji. Odchylenia nie ma czym
+poprawić, więc w obu metodach dryfuje.
+
+Metoda E zapisuje orientację trzema kątami Eulera i koryguje ją filtrem komplementarnym. Metoda M zapisuje ją
+kwaternionem i koryguje filtrem Madgwicka w wariancie 6DOF. Obie liczą na mikrokontrolerze co 10\,ms na tej samej
+próbce. Najkrócej: z dala od $\theta=\pm90^\circ$ dają praktycznie ten sam wynik, ale przy $\theta\approx90^\circ$
+i przy gwałtownym ruchu metoda E traci orientację (na płytce różnica do $105^\circ$ i trwałe przesunięcie
+odchylenia o $7{,}0^\circ$), a metoda M nie. Metoda M jest przy tym ok.\ 5 razy szybsza.
+
+% =============================================================================
+\section{Układy współrzędnych i kąty Eulera}
+% =============================================================================
+\textbf{Układ ciała} jest sztywno związany z płytką i pokrywa się z osiami czujnika. Jego początek leży
+w środku czujnika, oś $X$ biegnie wzdłuż dłuższego boku w stronę złącza USB-C (przód), oś $Y$ w płaszczyźnie
+płytki w lewo, a oś $Z$ prostopadle do płytki, od strony elementów (rys.~\ref{fig:osie}). To układ typu
+przód -- lewo -- góra; lotniczy układ FRD (przód -- prawo -- dół) powstaje z niego przez obrót o $180^\circ$
+wokół $X$.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.9, font=\small]
+  \draw[rounded corners=6pt, thick, fill=black!4] (-1.6,-2.2) rectangle (1.6,1.9);
+  \draw[rounded corners=3pt, fill=black!15] (-0.6,1.9) rectangle (0.6,2.4);
+  \node[font=\scriptsize] at (0,2.15) {USB-C};
+  \foreach \y in {1.4,0.8,0.2,-0.4,-1.0,-1.6}{\fill[black!35] (-1.45,\y-0.12) rectangle (-1.2,\y+0.12); \fill[black!35] (1.2,\y-0.12) rectangle (1.45,\y+0.12);}
+  \draw[dashed] (-0.35,-0.55) rectangle (0.35,0.15);
+  \draw[-{Stealth[length=3mm]}, very thick, red!70!black] (0,-0.2) -- (0,1.5) node[right=1pt] {$X$};
+  \draw[-{Stealth[length=3mm]}, very thick, green!45!black] (0,-0.2) -- (-2.3,-0.2) node[above] {$Y$};
+  \draw[very thick, blue!70!black] (0,-0.2) circle (0.16); \fill[blue!70!black] (0,-0.2) circle (0.06);
+  \node[blue!70!black] at (0.42,-0.42) {$Z$};
+\end{tikzpicture}
+\caption{Osie układu ciała na płytce XIAO nRF52840 Sense (widok od strony elementów): $X$ w stronę złącza USB-C, $Y$ w lewo, $Z$ do patrzącego.}
+\label{fig:osie}
+\end{figure}
+
+\textbf{Układ odniesienia} jest lokalnym, prawoskrętnym układem związanym z Ziemią i traktowanym jako inercjalny,
+bo obrót Ziemi (ok.\ 0,004\,°/s) ginie w szumie giroskopu. Praktycznie ustala się go na starcie programu, gdy
+płytka leży nieruchomo. Oś $Z$ jest pionowa i skierowana w górę, czyli przeciwnie do grawitacji, a jej kierunek
+wyznacza uśredniony pomiar akcelerometru. Bez magnetometru nie znamy północy, więc oś $X$ przyjmuje się poziomo,
+wzdłuż rzutu osi $X$ płytki w chwili startu; stąd odchylenie początkowe $\psi_0=0$. Oś $Y$ jest pozioma w lewo
+i dopełnia układ do prawoskrętnego. Początek układu to środek czujnika w chwili startu, ale nie ma on znaczenia,
+bo liczymy wyłącznie orientację. W tym układzie grawitacja to $g=[0,\,0,\,-9{,}81]^T$\,m/s$^2$.
+
+\textbf{Kąty Eulera} przyjęto w kolejności Z-Y-X. Orientację płytki otrzymuje się z układu odniesienia przez trzy
+kolejne obroty, każdy wokół osi innego układu: o odchylenie $\psi$ wokół osi $Z$ układu odniesienia, o pochylenie
+$\theta$ wokół osi $Y$ układu pośredniego, który powstał po pierwszym obrocie, i o przechylenie $\varphi$ wokół
+osi $X$ samej płytki. Dodatni kąt to obrót zgodny z regułą prawej dłoni, więc dodatnie pochylenie opuszcza przód
+płytki, a dodatnie odchylenie skręca ją w lewo, czyli odwrotnie niż w lotnictwie. Kwaternion zapisuje się jako
+$q=[q_0,q_1,q_2,q_3]^T$ z częścią skalarną $q_0$ na początku, a składowe prędkości kątowej oznaczam
+$\omega_x,\omega_y,\omega_z$ zamiast literaturowych $p,q,r$, żeby nie myliły się z kwaternionem.
+
+% =============================================================================
+\section{Co mierzą czujniki: model pomiaru i kalibracja}
+% =============================================================================
+Czujnik nigdy nie podaje czystej wielkości fizycznej, tylko wielkość z błędami. Opisuje to model pomiaru:
+\begin{gather*}
+  \omega_m=\omega+b_g+n_g,\\
+  a_m=\operatorname{diag}(1+s_x,\,1+s_y,\,1+s_z)\,R(q)^T(a-g)+b_a+n_a .
+\end{gather*}
+Tu $\omega$ to prędkość kątowa obrotu płytki względem układu odniesienia, wyrażona w układzie płytki, $a$ to jej
+przyspieszenie liniowe, $R(q)$ obraca wektor z układu płytki do układu odniesienia (więc $R(q)^T$ działa
+odwrotnie), $b$ to biasy, $s$ błędy skali, a $n$ szumy.
+
+Najważniejsze w drugim wzorze jest $a-g$. Wewnątrz akcelerometru jest masa na sprężynkach, a czujnik mierzy, jak
+bardzo ta masa się wychyla. Grawitacja ciągnie masę i obudowę jednakowo, więc jej sama nie wychyla; robią to
+tylko inne siły, na przykład nacisk stołu. Dlatego na stole ($a=0$) czujnik pokazuje $-g$, czyli 1\,g w górę,
+a w swobodnym spadku ($a=g$) pokazuje zero. Właśnie ten pionowy wektor 1\,g, widziany z przechylonej płytki,
+pozwala potem wyznaczyć przechylenie i pochylenie.
+
+Bias to składowa błędu obecna także w spoczynku; w modelu traktuję go jako stały w czasie jednego pomiaru.
+Bias giroskopu program mierzy przy każdym uruchomieniu: przez ok.\ 6\,s zbiera 1000 próbek nieruchomej płytki,
+a ponieważ wtedy $\omega=0$, a szum się uśrednia, średnia wskazań jest właśnie biasem. Odejmuje go potem od każdej
+próbki. Akcelerometr kalibruje się raz, osobnym programem, metodą 6 pozycji: każdą oś ustawia się kolejno pionowo
+w górę i w dół, gdzie powinna wskazać $+1$\,g i $-1$\,g, a z dwóch odczytów wychodzą offset i skala:
+\[
+  o=\frac{a_++a_-}{2},\qquad k=\frac{2}{a_+-a_-},\qquad a_{corr}=(a_{raw}-o)\,k .
+\]
+Dla mojej płytki największy offset ma oś $Z$: 0,054\,g (oś $X$: $-0{,}0003$\,g, oś $Y$: $-0{,}0015$\,g), a skale
+różnią się od 1 o mniej niż 1\%. Po kalibracji przyjmuję $\omega\approx\omega_m-b_g$ oraz
+$a_m\approx R(q)^T(a-g)+n_a$.
+
+% =============================================================================
+\section{Metoda E: jak z odczytów powstają kąty Eulera}
+% =============================================================================
+\subsection{Start: kąty początkowe z akcelerometru}
+Zanim filtr ruszy, płytka leży nieruchomo, a program uśrednia 100 próbek przyspieszenia (ok.\ 1\,s). W spoczynku
+$a\approx0$, więc z modelu zostaje $a_m\approx-R(q)^Tg$, czyli pion w górę widziany w układzie płytki. Dla
+kolejności Z-Y-X ma on składowe
+\[
+  a_m\approx g_0\,[\,-\sin\theta,\ \ \sin\varphi\cos\theta,\ \ \cos\varphi\cos\theta\,]^T ,\qquad g_0=9{,}81\ \mathrm{m/s^2}.
+\]
+Stosunek dwóch ostatnich składowych to $\tg\varphi$, a pierwsza składowa w porównaniu z długością dwóch
+pozostałych daje $\theta$. Stąd kąty początkowe i, później, kąty ,,zmierzone'' w każdym kroku:
+\[
+  \varphi_a=\atantwo(a_y,\,a_z),\qquad \theta_a=\atantwo\!\left(-a_x,\ \sqrt{a_y^2+a_z^2}\right),\qquad \psi_0=0 .
+\]
+Funkcja $\atantwo$ zwraca kąt w pełnym zakresie $\pm180^\circ$, więc działa też dla płytki odwróconej. Odchylenie
+$\psi$ w ogóle nie występuje w tych wzorach: obrót płytki wokół pionu nie zmienia kierunku grawitacji względem
+niej, dlatego z akcelerometru nie da się go wyznaczyć.
+
+\subsection{Każdy krok co 10\,ms}
+Program odczytuje surowe przyspieszenie [g], prędkość kątową [°/s] i czas, a następnie je kalibruje:
+$a_m=g_0\,(a_{raw}-o)\,k$ oraz $\omega=\omega_{raw}\,\pi/180-b_g$, i liczy krok czasowy $\Delta t=t_k-t_{k-1}$.
+Sprawdza też, czy akcelerometrowi można w tej chwili wierzyć: znacznik $k_a=1$ tylko wtedy, gdy długość $a_m$ mieści
+się w przedziale 0,8--1,2\,g, bo poza nim płytka wyraźnie przyspiesza i zmierzony wektor nie jest samą grawitacją.
+
+Teraz \textbf{giroskop przewiduje}, jak zmieniają się kąty. Mierzy on obrót wokół osi płytki, a kąty Eulera to
+obroty wokół osi trzech różnych układów, więc prędkości kątowej nie można po prostu dodać do kątów. Trzeba ją
+przeliczyć równaniami kinematycznymi, do których wchodzą kąty z poprzedniego kroku:
+\[
+  \dot\varphi=\omega_x+(\omega_y\sin\varphi+\omega_z\cos\varphi)\tg\theta,\qquad
+  \dot\theta=\omega_y\cos\varphi-\omega_z\sin\varphi,\qquad
+  \dot\psi=\frac{\omega_y\sin\varphi+\omega_z\cos\varphi}{\cos\theta}.
+\]
+Gdy płytka leży płasko, wychodzi po prostu $\dot\varphi=\omega_x$, $\dot\theta=\omega_y$, $\dot\psi=\omega_z$.
+Im bardziej jest przechylona i pochylona, tym bardziej $\omega_y$ i $\omega_z$ ,,rozkładają się'' na różne kąty.
+Współczynniki zależą od samych kątów, dlatego te równania są nieliniowe. Pochodne całkuje się najprostszą, jawną
+metodą Eulera: $\varphi_p=\varphi+\dot\varphi\,\Delta t$, tak samo dla $\theta$ i $\psi$. Tak powstaje predykcja.
+
+Następnie \textbf{akcelerometr koryguje} predykcję. Jeśli $k_a=1$, program liczy z bieżącej próbki kąty
+$\varphi_a$ i $\theta_a$ ze wzorów powyżej i przesuwa przewidziane kąty o niewielką część różnicy:
+\[
+  \varphi=\varphi_p+(1-\alpha)\wrap(\varphi_a-\varphi_p),\qquad
+  \theta=\theta_p+(1-\alpha)\,(\theta_a-\theta_p),\qquad \alpha=0{,}98 .
+\]
+Odchylenie zostaje takie, jak wyszło z giroskopu, bo nie ma dla niego pomiaru. Tak policzone $\varphi,\theta,\psi$
+są wynikiem kroku i jednocześnie wchodzą do równań w następnym kroku.
+
+Na liczbach wygląda to tak. Płytka leży bez pochylenia ($\theta=0$, więc $\dot\varphi=\omega_x$), poprzednie
+przechylenie wynosiło $10^\circ$, giroskop mierzy $\omega_x=20$\,°/s, a $\Delta t=0{,}01$\,s. Predykcja daje
+$\varphi_p=10+20\cdot0{,}01=10{,}2^\circ$. Akcelerometr wskazuje $\varphi_a=10{,}5^\circ$, więc po korekcji
+$\varphi=10{,}2+0{,}02\cdot(10{,}5-10{,}2)=10{,}206^\circ$. Giroskop przesunął kąt o całe $0{,}2^\circ$, a akcelerometr
+dołożył tylko 2\% rozbieżności.
+
+\subsection{Dlaczego ,,komplementarny'' i co oznacza górno- i dolnoprzepustowy}
+W każdym kroku zostaje $\alpha=98\%$ rozbieżności, więc po sekundzie (100 krokach) zostaje jej
+$0{,}98^{100}\approx13\%$. Odpowiada to stałej czasowej $\tau=\alpha\,\Delta t/(1-\alpha)\approx0{,}49$\,s,
+a w języku częstotliwości granicy ok.\ $1/(2\pi\tau)\approx0{,}3$\,Hz. Filtr dolnoprzepustowy przepuszcza wolne
+zmiany i tłumi szybkie, a górnoprzepustowy odwrotnie: przepuszcza szybkie i tłumi wolne, czyli stałe przesunięcia
+i powolny dryf. Filtr komplementarny robi jedno i drugie naraz, a wagi $\alpha$ i $1-\alpha$ sumują się do jedności.
+Z kąta z akcelerometru bierze tylko część wolną: jego długoterminowy poziom zostaje, a szum i chwilowe zakłócenia
+od ruchu się uśredniają. Z giroskopu bierze tylko część szybką: ruch jest odwzorowany od razu, a dryf od biasu jest
+stale ściągany z powrotem przez akcelerometr. Praktycznie zmiany szybsze niż ok.\ pół sekundy pochodzą
+z giroskopu, a wolniejsze z akcelerometru. Ten sam zapis w klasycznej postaci to
+$\varphi=\alpha(\varphi+\dot\varphi\Delta t)+(1-\alpha)\varphi_a$.
+
+\subsection{Operacja wrap}
+Funkcja $\wrap$ dodaje lub odejmuje $360^\circ$, aż kąt albo różnica kątów trafi do przedziału
+$(-180^\circ,180^\circ]$. W korekcji przechylenia jest potrzebna, bo $\varphi$ ma pełny zakres $\pm180^\circ$.
+Jeśli przewidziane $\varphi_p=170^\circ$, a zmierzone $\varphi_a=-170^\circ$, to surowa różnica wynosi $-340^\circ$
+i korekcja ciągnęłaby kąt przez całe koło, choć w rzeczywistości dzieli je tylko $20^\circ$. Po $\wrap$ różnica
+wynosi $+20^\circ$ i korekcja idzie najkrótszą drogą. Ta sama operacja występuje w programie jeszcze w kroku
+całkowania [E4], gdzie $\varphi$ i $\psi$ są po każdym kroku sprowadzane do $(-180^\circ,180^\circ]$, żeby kąt
+nie rósł bez końca, na przykład $190^\circ$ zamienia się na $-170^\circ$. Przy analizie dryfu odchylenia [P3]
+robi się działanie odwrotne: przed dopasowaniem prostej do $\psi(t)$ usuwa się skoki o $360^\circ$, żeby przejście
+przez $\pm180^\circ$ nie wyglądało jak nagły skok. Pochylenie wrap nie potrzebuje, bo mieści się w $\pm90^\circ$,
+a w metodzie M tej operacji nie ma wcale.
+
+\subsection{Słabe miejsce: osobliwość przy $\theta=\pm90^\circ$}
+W równaniach na $\dot\varphi$ i $\dot\psi$ dzieli się przez $\cos\theta$. Gdy płytka staje pionowo,
+$\cos\theta\to0$, a $\tg\theta$ i $1/\cos\theta$ rosną do nieskończoności. Geometrycznie oś przechylenia
+($X$ płytki) staje się wtedy pionowa i pokrywa się z osią odchylenia, więc z pomiaru da się ustalić tylko sumę lub
+różnicę $\varphi$ i $\psi$, a nie każdy kąt osobno. To blokada przegubów (gimbal lock): własność samego zapisu
+kątami, a nie błąd pomiaru ani programu. Program ogranicza $\cos\theta$ od dołu do $10^{-3}$ i obcina $\theta$ do
+$\pm90^\circ$, ale to chroni tylko przed dzieleniem przez zero. W pomiarze na płytce przy $\theta$ do $89{,}7^\circ$
+czynnik $1/\cos\theta$ wzmacniał błędy giroskopu nawet 194 razy.
+
+% =============================================================================
+\section{Metoda M: kwaternion i filtr Madgwicka}
+% =============================================================================
+Kwaternion jednostkowy opisuje orientację jako jeden obrót o kąt $\gamma$ wokół osi o kierunku $n$:
+$q=[\cos(\gamma/2),\ n\sin(\gamma/2)]$, przy czym $q_0^2+q_1^2+q_2^2+q_3^2=1$. Pojedyncza składowa nie ma
+samodzielnego sensu, a $q$ i $-q$ opisują ten sam obrót. Start jest wspólny z metodą E: kwaternion początkowy
+liczy się z tych samych $\varphi_0$, $\theta_0$ i $\psi_0=0$.
+
+Predykcja z giroskopu to równanie kinematyczne kwaternionu, gdzie $\otimes$ jest iloczynem kwaternionów
+(Hamiltona), a $(0,\omega)$ kwaternionem o zerowej części skalarnej:
+\[
+  \dot q_\omega=\tfrac12\,q\otimes(0,\omega)
+  \quad\Leftrightarrow\quad
+  \begin{bmatrix}\dot q_0\\ \dot q_1\\ \dot q_2\\ \dot q_3\end{bmatrix}
+  =\frac12
+  \begin{bmatrix}0&-\omega_x&-\omega_y&-\omega_z\\ \omega_x&0&\omega_z&-\omega_y\\ \omega_y&-\omega_z&0&\omega_x\\ \omega_z&\omega_y&-\omega_x&0\end{bmatrix}
+  \begin{bmatrix}q_0\\ q_1\\ q_2\\ q_3\end{bmatrix}.
+\]
+Każda składowa $\dot q$ jest sumą iloczynów składowych $q$ i $\omega$, bez sinusów i bez dzielenia, więc przy
+danym $\omega$ równanie jest liniowe względem $q$, a współczynniki $\pm\omega/2$ nigdy nie rosną do
+nieskończoności. Dlatego metoda M działa jednakowo w każdym położeniu i nie ma osobliwości.
+
+Korekcja zaczyna się od normalizacji zmierzonego przyspieszenia, $a_{norm}=a_m/\|a_m\|$, bo liczy się tylko jego
+kierunek. Z bieżącego $q$ wylicza się, gdzie pion powinien być widoczny w układzie płytki, i porównuje się go ze
+zmierzonym. Ich różnica to funkcja celu:
+\[
+  f=R(q)^T\hat g-a_{norm},\qquad
+  R(q)^T\hat g=\begin{bmatrix}2(q_1q_3-q_0q_2)\\ 2(q_0q_1+q_2q_3)\\ 1-2(q_1^2+q_2^2)\end{bmatrix},\qquad \hat g=[0,0,1]^T .
+\]
+Ten przewidywany pion to dokładnie ten sam wektor co $[-\sin\theta,\ \sin\varphi\cos\theta,\ \cos\varphi\cos\theta]$
+w metodzie E, tylko zapisany przez $q$. Gdy $q$ zgadza się z pomiarem, $f=0$. Gradient $\nabla f=J^Tf$, gdzie $J$
+to macierz pochodnych $f$ po składowych $q$, pokazuje, w którą stronę zmienić $q$, żeby błąd rósł najszybciej,
+więc korekcja idzie w stronę przeciwną. Całość jednego kroku wygląda tak:
+\[
+  \dot q=\dot q_\omega-\beta\,\frac{\nabla f}{\|\nabla f\|},\qquad
+  q\leftarrow q+\dot q\,\Delta t,\qquad
+  q\leftarrow\frac{q}{\|q\|},\qquad \beta=0{,}1\ \mathrm{rad/s}.
+\]
+Kierunek gradientu jest znormalizowany, więc $\beta$ ustala stałą długość kroku korekcji, niezależną od wielkości
+błędu. To główna praktyczna różnica wobec metody E, gdzie korekcja jest proporcjonalna do rozbieżności. Większe
+$\beta$ szybciej dociąga orientację do pionu, ale mocniej reaguje na szum i przyspieszenia ruchu; przy $\beta=0$
+zostaje samo całkowanie giroskopu. Ostatni krok, normalizacja, jest potrzebny, bo całkowanie idzie po stycznej do
+sfery kwaternionów jednostkowych i długość $q$ lekko odchodzi od 1, a tylko kwaternion jednostkowy opisuje czysty
+obrót. Normalizacja pilnuje poprawności zapisu, ale dryfu nie usuwa. Funkcja celu zależy wyłącznie od kierunku
+grawitacji, więc gradient nie zmienia odchylenia i $\psi$ dryfuje tak samo jak w metodzie E.
+
+Kąty Eulera liczy się z $q$ tylko po to, żeby pokazać wynik człowiekowi (Processing obraca model bezpośrednio
+kwaternionem):
+\begin{gather*}
+  \varphi=\atantwo\big(2(q_0q_1+q_2q_3),\,1-2(q_1^2+q_2^2)\big),\qquad
+  \theta=\arcsin\big(2(q_0q_2-q_3q_1)\big),\\
+  \psi=\atantwo\big(2(q_0q_3+q_1q_2),\,1-2(q_2^2+q_3^2)\big).
+\end{gather*}
+Przy $\theta\approx\pm90^\circ$ te kąty też są niejednoznaczne, ale to dotyczy tylko wyświetlania; sam kwaternion
+w filtrze pozostaje poprawny.
+
+% =============================================================================
+\section{Algorytm w programie na płytce}
+% =============================================================================
+Program na płytce realizuje kroki opisane w rozdz.~3 opisu projektu, a ich etykiety ([I], [A], [E], [M], [P]) są
+takie same w opisie, w kodzie C++ i w Pythonie. Po uruchomieniu płytka musi leżeć nieruchomo ok.\ 9\,s: program
+wyznacza bias giroskopu z 1000 próbek [I1], orientację początkową ze 100 próbek przyspieszenia [I2] i ustawia
+wspólny start obu metod [I3]. Potem co 10\,ms odczytuje czujnik i odrzuca próbkę tylko przy błędzie transmisji
+albo wartości spoza zakresu przetwornika ($\pm16$\,g, $\pm2000$\,°/s) [A1]. Wartości w nasyceniu przyjmuje, bo ich
+odrzucanie robiło luki w danych i gubiło obrót. Następnie kalibruje próbkę [A2, A3], liczy $\Delta t$ (po przerwie
+dłuższej niż 50\,ms przyjmuje nominalne 10\,ms) [A4] i ustala $k_a$ [A5]. Obie metody dostają dokładnie tę samą
+próbkę, ten sam $\Delta t$ i tę samą decyzję o korekcji, więc różnice wyników pochodzą wyłącznie z samych filtrów
+(rys.~\ref{fig:petla}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  blok/.style={draw, rounded corners=3pt, align=center, text width=62mm, minimum height=10mm, inner sep=4pt},
+  filtr/.style={draw=blue!60!black, thick, fill=blue!7, rounded corners=3pt, align=center, text width=56mm, minimum height=12mm, inner sep=4pt},
+  decyzja/.style={draw, diamond, aspect=2.4, align=center, inner sep=1pt},
+  str/.style={-{Stealth[length=2.2mm]}, draw=black!55}]
+  \node[blok] (init) at (0,0) {\textbf{Inicjalizacja [I1]--[I3]}\\{\footnotesize bias $b_g$, $\varphi_0$, $\theta_0$, $\psi_0=0$ (ok.\ 9\,s bezruchu)}};
+  \node[blok] (pr) at (0,-2.0) {\textbf{Próbka [A1]--[A4]}\\{\footnotesize odczyt, kalibracja $a_m$ i $\omega$, $\Delta t$ z \kod{zegarUs()}}};
+  \node[decyzja] (ka) at (0,-3.9) {[A5] $k_a=1$?};
+  \node[anchor=west, align=left, font=\footnotesize, text=black!70] at (2.0,-3.9) {tak: predykcja i korekcja\\ nie: sama predykcja};
+  \node[filtr] (E) at (-3.0,-6.0) {\textbf{Metoda E [E1]--[E7]}\\{\footnotesize kąty Eulera, filtr komplementarny,}\\{\footnotesize \mbox{$\alpha=0{,}98$}}};
+  \node[filtr] (M) at (3.0,-6.0) {\textbf{Metoda M [M1]--[M9]}\\{\footnotesize kwaternion, filtr Madgwicka,}\\{\footnotesize \mbox{$\beta=0{,}1$\,rad/s}}};
+  \node[blok] (wy) at (0,-8.2) {\textbf{Wynik i wysyłanie}\\{\footnotesize tryb t / c / p, czas kroku z licznika DWT}};
+  \draw[str] (init) -- (pr);
+  \draw[str] (pr) -- (ka);
+  \draw[str] (ka.south) -- (0,-4.85) -| (E.north);
+  \draw[str] (ka.south) -- (0,-4.85) -| (M.north);
+  \draw[str] (E.south) -- ++(0,-0.4) -| (wy.north);
+  \draw[str] (M.south) -- ++(0,-0.4) -| (wy.north);
+  \draw[str] (wy.east) -- (6.3,-8.2) -- (6.3,-2.0) -- (pr.east);
+  \node[anchor=east, align=right, font=\footnotesize, text=black!70] at (6.2,-2.95) {następna próbka po 10\,ms};
+\end{tikzpicture}
+\caption{Pętla programu: obie metody liczą na tej samej próbce.}
+\label{fig:petla}
+\end{figure}
+
+Czas jednego kroku każdej metody mierzy licznik cykli DWT: 32-bitowy licznik CYCCNT rośnie o 1 co takt zegara
+64\,MHz, więc różnica stanu przed i po kroku podzielona przez 64 daje mikrosekundy. Licznik przepełnia się co
+$2^{32}/(64\cdot10^6)\approx67{,}1$\,s, co przy różnicach liczonych na liczbach 32-bitowych nie szkodzi. Zaszkodziło
+natomiast gdzie indziej: w użytym pakiecie płytek przy włączonym DWT funkcja \kod{micros()} liczy czas z tego samego
+licznika i co 67,1\,s spada do zera, przez co harmonogram uznawał, że ,,jeszcze nie czas'', i płytka przestawała
+mierzyć ok.\ minuty po starcie. Rozwiązuje to funkcja \kod{zegarUs()}: gdy zauważy spadek \kod{micros()} o ponad pół
+okresu, dolicza 67\,108\,864\,\textmu s do przesunięcia, więc czas rośnie bez przerwy.
+
+% =============================================================================
+\section{Jak porównano metody i co wyszło}
+% =============================================================================
+Żeby porównanie było uczciwe, obie metody przetwarzają te same dane po kalibracji z tym samym $\Delta t$,
+startują z tej samej orientacji, a ich wyniki są oceniane w tej samej postaci. Wynik metody E zamienia się na
+kwaternion i dopiero wtedy liczy się błąd kątowy, czyli kąt jednego obrotu, który przeprowadza orientację
+odniesienia w estymowaną:
+\[
+  q_\Delta=q_{ref}^*\otimes q_{est},\qquad e=2\arccos\big(\min(1,|q_{\Delta,0}|)\big).
+\]
+Kwaternion sprzężony $q^*=[q_0,-q_1,-q_2,-q_3]$ opisuje obrót odwrotny, a wartość bezwzględna jest potrzebna, bo
+$q$ i $-q$ to ten sam obrót. Trzeba też uczciwie powiedzieć, że metody różnią się naraz zapisem i algorytmem
+korekcji, więc wnioski dotyczą każdej pary jako całości; rozdzielenie tych wpływów wymagałoby trzeciego wariantu,
+na przykład filtru komplementarnego na kwaternionach.
+
+Poprawność sprawdziłem niezależną implementacją w Pythonie: wynik płytki zgadza się z nią co do $10^{-4}$\,°
+na krok, Madgwick w Pythonie zgadza się z biblioteką ahrs co do $10^{-13}$\,°, długość $q$ odbiega od 1 najwyżej
+o $1{,}7\cdot10^{-7}$, a z płytki nie zginęła ani jedna próbka. Na danych syntetycznych o znanej orientacji
+prawdziwej obie metody są dokładne w spokojnych obrotach, ale przy gwałtownym ruchu i w pobliżu $90^\circ$ metoda E
+myli się kilka razy bardziej:
+
+\begin{center}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+\textbf{Scenariusz} & \textbf{Przebieg} & \textbf{maks.\ $e$ -- E} & \textbf{maks.\ $e$ -- M}\\
+\midrule
+S2 & obroty $90^\circ$ i $60^\circ$ z powrotami & $0{,}56^\circ$ & $1{,}19^\circ$\\
+S3 & gwałtowny ruch do 250\,°/s, do 1\,g & $15{,}10^\circ$ & $2{,}87^\circ$\\
+S4 & pochylenie do $80^\circ$, $89^\circ$ i $100^\circ$ & $10{,}51^\circ$ & $1{,}23^\circ$\\
+S5 & do 2150\,°/s, do 10\,g & $170{,}0^\circ$ & $21{,}1^\circ$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Po pochyleniu do $89^\circ$ i powrocie metodzie E zostaje błąd $6{,}72^\circ$, a metodzie M tylko $0{,}18^\circ$.
+W spoczynku odchylenie dryfuje w obu metodach podobnie, ok.\ 1,2\,°/min, a szum jest mniejszy w metodzie E, bo przy
+małym błędzie robi ona małe kroki korekcji, a metoda M zawsze kroki długości $\beta$.
+
+Na płytce (nagranie 51,5\,s) prawdziwej orientacji nie znamy, więc porównałem metody między sobą. W spoczynku
+różnią się średnio o $0{,}10^\circ$, w zwykłych ruchach najwyżej o $1{,}2^\circ$. Gdy płytka była ustawiona prawie
+pionowo, różnica doszła do $105^\circ$, choć kierunek pionu różnił się najwyżej o $7{,}5^\circ$: rozjechały się
+$\varphi$ i $\psi$, które w tym położeniu są nierozróżnialne. Po powrocie do poziomu obie metody pokazywały pion
+poprawnie, ale odchylenia różniły się trwale o $7{,}0^\circ$, bo nic go nie koryguje, a osobliwość ma tylko zapis
+kątami. Metoda M liczy jeden krok w 4,9\,\textmu s, a metoda E w 26,8\,\textmu s, bo E w każdym kroku woła
+\kod{sinf}, \kod{cosf} i \kod{atan2f}, a M tylko mnoży, dodaje i liczy pierwiastki sprzętowo. Razem zajmują 0,32\%
+okresu 10\,ms, więc koszt obliczeń nie ogranicza wyboru. Wniosek praktyczny: do liczenia orientacji w dowolnym
+położeniu lepszy jest kwaternion z filtrem Madgwicka, a kąty Eulera warto zostawić do prezentacji wyniku.
+
+% =============================================================================
+\section{Pytania, które mogą paść}
+% =============================================================================
+\pyt{Jak ustalono układ odniesienia?} Na starcie, przy nieruchomej płytce: oś $Z$ to pion w górę wyznaczony
+z uśrednionego przyspieszenia, oś $X$ to poziomy rzut początkowego przodu płytki (bo bez magnetometru nie ma
+północy, stąd $\psi_0=0$), oś $Y$ dopełnia układ w lewo.
+
+\pyt{Dlaczego pochodne kątów to nie $\omega_x,\omega_y,\omega_z$?} Bo giroskop mierzy obrót wokół osi płytki,
+a każdy kąt Eulera jest obrotem wokół osi innego układu; przelicza to macierz z $\tg\theta$ i $1/\cos\theta$.
+
+\pyt{Dlaczego akcelerometr nie daje odchylenia?} Bo obrót wokół pionu nie zmienia kierunku grawitacji względem
+płytki, więc $\psi$ nie występuje we wzorach na $a_m$.
+
+\pyt{Czy blokada przegubów to błąd pomiaru?} Nie, to własność zapisu kątami: przy $\theta=\pm90^\circ$ dwie osie
+obrotu się pokrywają i ginie jeden stopień swobody.
+
+\pyt{Co oznaczają $\alpha$ i $\beta$?} $\alpha$ to część rozbieżności, która zostaje po kroku (korekcja to 2\%
+różnicy, $\tau\approx0{,}49$\,s). $\beta$ to stała długość kroku korekcji w pochodnej kwaternionu, stąd jednostka
+rad/s. Na danych syntetycznych najlepsze okazały się $\alpha=0{,}95$ i $\beta=0{,}05$\,rad/s; na płytce
+zastosowano wartości startowe.
+
+\pyt{Po co normalizacja kwaternionu?} Bo całkowanie zmienia jego długość, a tylko kwaternion jednostkowy opisuje
+obrót; normalizacja nie usuwa dryfu.
+
+\pyt{Jak wyznacza się bias giroskopu?} Jako średnią z 1000 próbek przy nieruchomej płytce, gdy $\omega=0$; jest
+odejmowany od każdej próbki, a jego reszta powoduje dryf odchylenia.
+
+\pyt{Skąd wiadomo, że implementacja jest poprawna?} Z porównania z niezależnym kodem w Pythonie i biblioteką ahrs,
+z uruchomienia całego szkicu na komputerze z atrapą czujnika oraz z kontroli $\|q\|=1$ i kompletności danych.
+
+% =============================================================================
+\section*{Najważniejsze wzory w jednym miejscu}
+% =============================================================================
+{\small
+\begin{align*}
+&\text{model:} && \omega_m=\omega+b_g+n_g,\qquad a_m\approx R(q)^T(a-g)+n_a\\
+&\text{E, predykcja:} && \dot\varphi=\omega_x+(\omega_y\sin\varphi+\omega_z\cos\varphi)\tg\theta,\quad
+  \dot\theta=\omega_y\cos\varphi-\omega_z\sin\varphi,\\
+&&& \dot\psi=\frac{\omega_y\sin\varphi+\omega_z\cos\varphi}{\cos\theta},\quad \varphi\leftarrow\varphi+\dot\varphi\,\Delta t\ \text{(tak samo }\theta,\psi)\\
+&\text{E, z przyspieszenia:} && \varphi_a=\atantwo(a_y,a_z),\quad \theta_a=\atantwo\big(-a_x,\sqrt{a_y^2+a_z^2}\big)\\
+&\text{E, korekcja:} && \varphi\leftarrow\varphi+(1-\alpha)\wrap(\varphi_a-\varphi),\quad \theta\leftarrow\theta+(1-\alpha)(\theta_a-\theta)\\
+&\text{M, predykcja:} && \dot q_\omega=\tfrac12\,q\otimes(0,\omega)\\
+&\text{M, korekcja:} && f=R(q)^T\hat g-a_{norm},\quad \nabla f=J^Tf,\quad \dot q=\dot q_\omega-\beta\,\nabla f/\|\nabla f\|\\
+&\text{M, krok:} && q\leftarrow q+\dot q\,\Delta t,\quad q\leftarrow q/\|q\|\\
+&\text{błąd:} && q_\Delta=q_{ref}^*\otimes q_{est},\quad e=2\arccos\big(\min(1,|q_{\Delta,0}|)\big)
+\end{align*}}
+
+\end{document}

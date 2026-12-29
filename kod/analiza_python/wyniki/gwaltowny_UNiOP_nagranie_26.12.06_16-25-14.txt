@@ -1,0 +1,37 @@
+TEST GWALTOWNYCH RUCHOW I POLOZENIA theta ~ 90 st.
+==================================================
+plik: UNiOP_nagranie_26.12.06_16-25-14.csv
+probek: 5149, czas: 51.5 s, mediana dt: 10.00 ms
+orientacja poczatkowa [I2]: phi0 = 0.36 deg, theta0 = -0.19 deg;  parametry: alfa = 0.98, beta = 0.1 rad/s
+
+ODCINKI SPOCZYNKU (blad pionu wzgledem akcelerometru; prog ustalenia 1 deg)
+ nr      czas [s]  theta M | e_pion ust. E       M | t_ust E [s]      M | kat do pol. wyjsc. E       M
+--------------------------------------------------------------------------------------------------------
+  0    0.2-   2.6     -0.2 |         0.047   0.112 |           -      - |                0.000   0.000
+  1    8.6-   9.9     87.5 |         0.449   0.492 |           -      - |               93.478  92.410
+(t_ust = nan: blad nie spadl ponizej progu do konca odcinka; '-' dla odcinka wyjsciowego)
+
+FRAGMENT RUCHU (od konca pierwszego do poczatku ostatniego odcinka spoczynku)
+miara                                                            E (Euler)  M (Madgwick)
+----------------------------------------------------------------------------------------
+czas ruchu [s]                                                         6.0
+maks. |omega| [deg/s] / maks. |a| [g]                                  156          1.10
+udzial probek bez korekcji k_a = 0 [%]                                 0.0
+probki w nasyceniu czujnika (>= 2280 deg/s lub >= 15,9 g)                0
+maks. kat miedzy E i M [deg]                                         14.02
+maks. |theta| [deg]                                                  89.71         89.98
+czas przy |theta| > 80 deg [s]                                       27.61         27.64
+maks. 1/cos(theta) metody E (wzmocnienie w kinematyce)               194.5
+maks. |d psi/dt| przy |theta_M| > 80 deg [deg/s]                      2833          7967
+maks. |d phi/dt| przy |theta_M| > 80 deg [deg/s]                      2967          7952
+   (katy phi i psi przeliczone z q tez zmieniaja sie szybko - osobliwosc dotyczy samego ZAPISU katami
+    Eulera; roznica jest taka, ze kwaternion M nie traci przy tym orientacji, a calkowanie katow w E tak)
+
+BLAD PO POWROCIE (ostatni vs pierwszy odcinek spoczynku) [deg]        93.478        92.410
+blad pionu po powrocie (wzgl. akcelerometru) [deg]                   0.449         0.492
+czas ustalenia po ostatnim ruchu (prog 1 deg) [s]                      nan           nan
+
+Interpretacja: blad pionu i czas ustalenia pokazuja, jak szybko korekcja z akcelerometru usuwa blad
+po ruchu (alfa, beta). Blad po powrocie zawiera tez odchylenie, ktorego nic nie koryguje - jesli metoda E
+przeszla przez theta ~ 90 st., jej odchylenie i przechylenie moga byc trwale przesuniete (blokada przegubow).
+Uwaga: blad po powrocie ma sens tylko, gdy plytka wrocila dokladnie do polozenia wyjsciowego.

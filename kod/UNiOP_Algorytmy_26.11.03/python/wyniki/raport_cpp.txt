@@ -1,0 +1,19 @@
+UNiOP 2026 - zgodnosc rdzenia C++ (float32) z Pythonem (float64)
+alfa = 0.98, beta = 0.1 rad/s; e - blad katowy miedzy wynikami [deg]
+============================================================================================
+scenariusz          tryb             k_a rozne     max e (E)     max e (M)     wynik
+--------------------------------------------------------------------------------------------
+S2_obrot_i_powrot   pojedynczy krok          0      1.48e-05      3.99e-05      PASS
+S2_obrot_i_powrot   caly przebieg            0      4.80e-05      6.74e-05      PASS
+S3_gwaltowny        pojedynczy krok          0      4.08e-06      5.29e-06      PASS
+S3_gwaltowny        caly przebieg            0      1.28e-05      1.48e-05      PASS
+S5_gladki           pojedynczy krok          0      8.93e-06      4.23e-05      PASS
+S5_gladki           caly przebieg            0      2.32e-05      6.39e-05      PASS
+S4_osobliwosc       pojedynczy krok          0      3.10e-05      5.30e-05      PASS
+S4_osobliwosc       caly przebieg*           0      3.18e-03      9.76e-05      PASS
+--------------------------------------------------------------------------------------------
+Progi: pojedynczy krok - E < 0.01 deg (w poblizu theta=90 st. tan(theta) do 1000 wzmacnia
+zaokraglenia float), M < 0.001 deg; caly przebieg - E i M < 0.05 deg.
+* S4 (przejscie przez theta = 90 st.): obliczenia E sa tam zle uwarunkowane, wiec roznice
+  float/double moga narastac - wynik informacyjny, liczy sie zgodnosc pojedynczych krokow.
+PODSUMOWANIE: ZGODNE
